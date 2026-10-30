@@ -6,7 +6,8 @@
 # requires, whose decoders Sync uses.
 # componentTypes: what each component type from provider.yaml exposes (its
 # kind is declared in provider.yaml); every mongod and mongos pod can run a
-# mongodb_exporter sidecar.
+# mongodb_exporter sidecar, and agents can connect to each mongod directly
+# with the monitor credential.
 
 integrations:
   pmm:
@@ -16,3 +17,4 @@ integrations:
 componentTypes:
   mongod:
     metrics: Exporter
+    connection: Supported

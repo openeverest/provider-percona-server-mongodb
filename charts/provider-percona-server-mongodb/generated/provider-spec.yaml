@@ -185,6 +185,7 @@ spec:
   monitoring:
     componentTypes:
       mongod:
+        connection: Supported
         metrics: Exporter
     integrations:
       pmm:
