@@ -369,8 +369,8 @@ ui:
                   placeholder: "service.beta.kubernetes.io/aws-load-balancer-type"
                 validation:
                   regex:
-                    pattern: '^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$'
-                    message: "An optional DNS prefix and '/', then up to 63 letters, digits, '-', '_' or '.', starting and ending with a letter or digit"
+                    pattern: '^(?![^/]{254,}/)([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$'
+                    message: "An optional DNS prefix of up to 253 characters and '/', then up to 63 letters, digits, '-', '_' or '.', starting and ending with a letter or digit"
               value:
                 uiType: text
                 path: value
