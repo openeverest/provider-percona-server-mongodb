@@ -25,6 +25,8 @@ import (
 // (TestConfigureHidden covers them).
 const hiddenNeedsReplicas = "applies only with spec.components.hidden.replicas set"
 
+const sourceRangesNeedLoadBalancer = "applies only with serviceType LoadBalancer"
+
 var unverifiable = map[string]string{
 	// The harness sets one field at a time; the kind takes effect only
 	// together with issuer.name (TestConfigureTLS covers it).
@@ -33,6 +35,11 @@ var unverifiable = map[string]string{
 	"spec.components.hidden.resources.limits.memory": hiddenNeedsReplicas,
 	"spec.components.hidden.storage.size":            hiddenNeedsReplicas,
 	"spec.components.hidden.storage.storageClass":    hiddenNeedsReplicas,
+
+	// The harness sets one field at a time; source ranges apply only to a
+	// LoadBalancer Service (TestConfigureExpose covers them).
+	"spec.components.engine.service.loadBalancerService.sourceRanges": sourceRangesNeedLoadBalancer,
+	"spec.components.proxy.service.loadBalancerService.sourceRanges":  sourceRangesNeedLoadBalancer,
 }
 
 func TestUISchemaIsReconciled(t *testing.T) {
