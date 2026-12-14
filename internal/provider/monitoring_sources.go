@@ -44,12 +44,22 @@ func (p *PSMDBProvider) MonitoringIntegrations() []string {
 // requires metrics, so one endpoint per component is published: engine, hidden
 // members when the replica set has them, and for sharded clusters configServer
 // and proxy, each selected by the component labels labelPods sets, once that
-// component has a ready pod.
+// component has a ready pod. While the monitor credential is published, the
+// serving mongod components also get a connection endpoint.
 func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.MonitoringSources, error) {
 	psmdb, err := liveEngine(c)
 	if err != nil {
 		return nil, err
 	}
+	components := servingComponents(psmdb)
+	hiddenServing, err := hiddenMembersServing(c, psmdb)
+	if err != nil {
+		return nil, err
+	}
+	if hiddenServing {
+		components = append(components, common.ComponentHidden)
+	}
+
 	s := &corev1alpha1.MonitoringSources{}
 	published, err := monitorCredentialPublished(c)
 	if err != nil {
@@ -60,18 +70,10 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 			Profile:   corev1alpha1.CredentialProfileMonitor,
 			SecretRef: commonv1alpha1.SecretRef{Name: monitorSecretName(c)},
 		}}
-		s.Connections = connectionSources(c, psmdb)
+		s.Connections = connectionSources(c, psmdb, components)
 	}
 	if !hasMetricsExporter(psmdb) {
 		return s, nil
-	}
-	components := servingComponents(psmdb)
-	hiddenServing, err := hiddenMembersServing(c, psmdb)
-	if err != nil {
-		return nil, err
-	}
-	if hiddenServing {
-		components = append(components, common.ComponentHidden)
 	}
 	for _, component := range components {
 		s.Metrics = append(s.Metrics, corev1alpha1.MetricsEndpoint{

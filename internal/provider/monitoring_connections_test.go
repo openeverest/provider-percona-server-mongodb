@@ -145,6 +145,32 @@ func TestMonitoringSourcesConnections(t *testing.T) {
 			SecretRef: commonv1alpha1.SecretRef{Name: bindingTestInstance + "-monitor"},
 		}}, s.Credentials)
 	})
+
+	t.Run("hidden members: their own endpoint once one is ready", func(t *testing.T) {
+		t.Parallel()
+		psmdb := livePSMDB(psmdbv1.AppStateReady, false, false)
+		psmdb.Spec.Replsets[0].Hidden = psmdbv1.HiddenSpec{Enabled: true, Size: 2}
+		hiddenPod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      bindingTestInstance + "-rs0-hidden-0",
+				Namespace: bindingTestNS,
+				Labels: map[string]string{
+					controller.InstanceLabel:  bindingTestInstance,
+					controller.ComponentLabel: common.ComponentHidden,
+				},
+			},
+			Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+		}
+		c, _ := bindingContext(t, nil, monitorSecret(), psmdb, hiddenPod)
+
+		s, err := p.MonitoringSources(c)
+
+		require.NoError(t, err)
+		hidden := engine(nil)
+		hidden.Component = common.ComponentHidden
+		hidden.PodSelector[controller.ComponentLabel] = common.ComponentHidden
+		assert.Equal(t, []corev1alpha1.ConnectionEndpoint{engine(nil), hidden}, s.Connections)
+	})
 }
 
 func TestSyncMonitorCredential(t *testing.T) {
@@ -184,6 +210,7 @@ func TestRenderMonitoringPodAnnotations(t *testing.T) {
 	binding := acceptedBinding("coroot", "coroot", "coroot", corev1alpha1.MonitoringExecutionModeExtensionManaged)
 	binding.Status.PodMetadata = []monitoringv1alpha1.ComponentPodMetadata{
 		{Component: common.ComponentEngine, Annotations: map[string]string{"coroot.com/mongodb-scrape": "true", "sidecar.istio.io/inject": "true"}},
+		{Component: common.ComponentHidden, Annotations: map[string]string{"coroot.com/mongodb-scrape": "hidden"}},
 		{Component: common.ComponentConfigServer, Annotations: map[string]string{"coroot.com/mongodb-scrape": "cfg"}},
 	}
 	c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("coroot", "coroot")},
@@ -191,10 +218,12 @@ func TestRenderMonitoringPodAnnotations(t *testing.T) {
 	)
 	psmdb := livePSMDB(psmdbv1.AppStateReady, true, false)
 	psmdb.Spec.Replsets[0].Annotations = map[string]string{"team": "orders"}
+	psmdb.Spec.Replsets[0].Hidden = psmdbv1.HiddenSpec{Enabled: true, Size: 1}
 
 	require.NoError(t, renderMonitoringPodAnnotations(c, psmdb))
 
 	assert.Equal(t, map[string]string{"team": "orders", "coroot.com/mongodb-scrape": "true"}, psmdb.Spec.Replsets[0].Annotations)
+	assert.Equal(t, map[string]string{"coroot.com/mongodb-scrape": "hidden"}, psmdb.Spec.Replsets[0].Hidden.Annotations)
 	assert.Equal(t, map[string]string{"coroot.com/mongodb-scrape": "cfg"}, psmdb.Spec.Sharding.ConfigsvrReplSet.Annotations)
 	assert.Empty(t, psmdb.Spec.Sharding.Mongos.Annotations)
 }

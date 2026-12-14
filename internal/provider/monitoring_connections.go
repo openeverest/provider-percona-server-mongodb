@@ -105,12 +105,14 @@ func monitorCredentialPublished(c *controller.Context) (bool, error) {
 }
 
 // connectionSources are the mongod endpoints agents connect to directly,
-// one per serving mongod component; mongos is not one of them, since
-// per-instance statistics come from each mongod.
-func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) []corev1alpha1.ConnectionEndpoint {
+// one per serving mongod component (hidden members included); mongos is not
+// one of them, since per-instance statistics come from each mongod.
+func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB, serving []string) []corev1alpha1.ConnectionEndpoint {
 	ports := map[string]int32{}
 	if len(psmdb.Spec.Replsets) > 0 {
+		// Hidden members run their replset's mongod container, on its port.
 		ports[common.ComponentEngine] = psmdb.Spec.Replsets[0].GetPort()
+		ports[common.ComponentHidden] = psmdb.Spec.Replsets[0].GetPort()
 	}
 	if psmdb.Spec.Sharding.Enabled && psmdb.Spec.Sharding.ConfigsvrReplSet != nil {
 		ports[common.ComponentConfigServer] = psmdb.Spec.Sharding.ConfigsvrReplSet.GetPort()
@@ -118,7 +120,7 @@ func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoD
 
 	tls := connectionTLS(c, psmdb)
 	var out []corev1alpha1.ConnectionEndpoint
-	for _, component := range servingComponents(psmdb) {
+	for _, component := range serving {
 		port, isMongod := ports[component]
 		if !isMongod {
 			continue
@@ -180,6 +182,12 @@ func renderMonitoringPodAnnotations(c *controller.Context, psmdb *psmdbv1.Percon
 	var err error
 	for _, rs := range psmdb.Spec.Replsets {
 		if rs.Annotations, err = merge(common.ComponentEngine, rs.Annotations); err != nil {
+			return err
+		}
+		if !rs.Hidden.Enabled {
+			continue
+		}
+		if rs.Hidden.Annotations, err = merge(common.ComponentHidden, rs.Hidden.Annotations); err != nil {
 			return err
 		}
 	}
