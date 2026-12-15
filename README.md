@@ -555,6 +555,21 @@ code generation, and the backup/restore interfaces are documented once for all p
   tests, generated-file verification, Helm lint, and each integration suite on every pull
   request.
 
+### Releasing
+
+The release version is committed before tagging, not set at release time:
+
+1. `make bump VERSION=X.Y.Z` sets `version` and `appVersion` in `Chart.yaml` and regenerates,
+   which stamps the release into the Provider spec and the BackupClasses the image embeds.
+   Make sure the [Compatibility](#compatibility) table has a row for the `X.Y.x` series.
+2. Commit the result through a pull request and merge it.
+3. Tag that commit `vX.Y.Z` and push the tag. A pre-release (`vX.Y.Z-rc.1`) needs its own
+   `make bump` commit too.
+
+The image build and the release workflow both run
+`go tool provider-sdk verify --release --version X.Y.Z` and fail on a tag whose commit is not
+stamped with that release.
+
 ## Troubleshooting
 
 ```bash
