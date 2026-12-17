@@ -95,6 +95,46 @@ func TestValidate(t *testing.T) {
 			want:    []string{"spec.components[engine].storage"},
 		},
 		{
+			name:    "replica set engine at v1 minimums",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage.Size = resource.MustParse("1G")
+				c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse("512M")
+			}),
+		},
+		{
+			name:    "sharded engine at v1 minimums",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage.Size = resource.MustParse("1G")
+				c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse("512M")
+			}),
+		},
+		{
+			name:    "engine storage one byte below minimum",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage.Size = resource.MustParse("999999999")
+			}),
+			want: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:    "engine memory one byte below minimum",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse("511999999")
+			}),
+			want: []string{"spec.components[engine].resources.limits[memory]"},
+		},
+		{
+			name:    "engine CPU below minimum",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources.Limits[corev1.ResourceCPU] = resource.MustParse("599m")
+			}),
+			want: []string{"spec.components[engine].resources.limits[cpu]"},
+		},
+		{
 			name:    "engine storage too small",
 			fixture: replicaSetFixture,
 			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
@@ -251,6 +291,38 @@ func TestValidate(t *testing.T) {
 				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)}
 			},
 			want: []string{"spec.components[hidden]"},
+		},
+		{
+			name:    "hidden members at v1 minimums",
+			fixture: replicaSetFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+					Replicas: pointer.ToInt32(2),
+					Storage:  &corev1alpha1.Storage{Size: resource.MustParse("1G")},
+					Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse("600m"),
+						corev1.ResourceMemory: resource.MustParse("512M"),
+					}},
+				}
+			},
+		},
+		{
+			name:    "hidden members one byte below minimums",
+			fixture: replicaSetFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+					Replicas: pointer.ToInt32(2),
+					Storage:  &corev1alpha1.Storage{Size: resource.MustParse("999999999")},
+					Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse("600m"),
+						corev1.ResourceMemory: resource.MustParse("511999999"),
+					}},
+				}
+			},
+			want: []string{
+				"spec.components[hidden].storage.size",
+				"spec.components[hidden].resources.limits[memory]",
+			},
 		},
 		{
 			name:    "hidden members below the minimums",

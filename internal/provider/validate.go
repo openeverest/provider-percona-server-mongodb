@@ -41,13 +41,13 @@ const maxInstanceNameLength = 22
 const maxVotingMembers = 7
 
 var (
-	// Minimum resource requirements
-	minStorage = resource.MustParse("1Gi")
+	// Minimum resource requirements match OpenEverest v1.
+	minStorage = resource.MustParse("1G")
 	minCPU     = resource.MustParse("600m") // 600 millicores
-	minMemory  = resource.MustParse("512Mi")
+	minMemory  = resource.MustParse("512M")
 )
 
-// minLimits are the operator's minimum CPU and memory limits.
+// minLimits are the provider's minimum CPU and memory limits.
 var minLimits = []struct {
 	name corev1.ResourceName
 	min  resource.Quantity
@@ -195,7 +195,7 @@ func validateEngine(components map[string]corev1alpha1.ComponentSpec) field.Erro
 }
 
 // validateLimits checks the engine's CPU and memory limits against the
-// operator's minimums.
+// provider's minimums.
 func validateLimits(path *field.Path, resources *corev1.ResourceRequirements) field.ErrorList {
 	if resources == nil || resources.Limits == nil {
 		return field.ErrorList{field.Required(path, "")}
