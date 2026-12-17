@@ -164,6 +164,10 @@ test-e2e-cluster-backup-import: ## Run backup import test.
 test-e2e-cluster-hidden: ## Run hidden members e2e-cluster test (requires a running PSMDB operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/hidden
 
+.PHONY: test-e2e-cluster-versions
+test-e2e-cluster-versions: ## Run version-matrix e2e-cluster test, one build per series (requires a running PSMDB operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/versions
+
 .PHONY: test-e2e
 test-e2e: ## Run Playwright E2E tests against a running Everest UI (http://localhost:8080).
 	cd test/e2e && npm ci && npx playwright test

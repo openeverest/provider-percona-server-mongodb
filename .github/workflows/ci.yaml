@@ -256,3 +256,13 @@ jobs:
       make_target: test-e2e-cluster-hidden
       suite: hidden
     secrets: inherit
+
+  test-e2e-cluster-versions:
+    name: E2E Cluster / version matrix
+    needs: [lint, build, verify]
+    uses: ./.github/workflows/e2e-cluster-test.yaml
+    with:
+      make_target: test-e2e-cluster-versions
+      suite: versions
+    secrets: inherit
+
