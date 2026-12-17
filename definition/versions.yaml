@@ -10,10 +10,22 @@ componentTypes:
       image: percona/percona-server-mongodb:6.0.19-16-multi
     - version: "6.0.21-18"
       image: percona/percona-server-mongodb:6.0.21-18
+    - version: "6.0.25-20"
+      image: percona/percona-server-mongodb:6.0.25-20
+    - version: "6.0.27-21"
+      image: percona/percona-server-mongodb:6.0.27-21
     - version: "6.0.29-23"
       image: percona/percona-server-mongodb:6.0.29-23
     - version: "7.0.18-11"
       image: percona/percona-server-mongodb:7.0.18-11
+    - version: "7.0.24-13"
+      image: percona/percona-server-mongodb:7.0.24-13
+    - version: "7.0.28-15"
+      image: percona/percona-server-mongodb:7.0.28-15
+    - version: "7.0.30-16"
+      image: percona/percona-server-mongodb:7.0.30-16
+    - version: "7.0.37-20"
+      image: percona/percona-server-mongodb:7.0.37-20
     - version: "7.0.43-23"
       image: percona/percona-server-mongodb:7.0.43-23
     - version: "8.0.4-1"
@@ -22,6 +34,12 @@ componentTypes:
       image: percona/percona-server-mongodb:8.0.8-3
     - version: "8.0.12-4"
       image: percona/percona-server-mongodb:8.0.12-4
+    - version: "8.0.17-6"
+      image: percona/percona-server-mongodb:8.0.17-6
+    - version: "8.0.19-7"
+      image: percona/percona-server-mongodb:8.0.19-7
+    - version: "8.0.26-11"
+      image: percona/percona-server-mongodb:8.0.26-11
     - version: "8.0.32-14"
       image: percona/percona-server-mongodb:8.0.32-14
   backup:
@@ -50,6 +68,24 @@ versions:
     configServer: "8.0.32-14"
     proxy: "8.0.32-14"
     backupAgent: "2.15.0"
+- name: "8.0.26"
+  components:
+    engine: "8.0.26-11"
+    configServer: "8.0.26-11"
+    proxy: "8.0.26-11"
+    backupAgent: "2.15.0"
+- name: "8.0.19"
+  components:
+    engine: "8.0.19-7"
+    configServer: "8.0.19-7"
+    proxy: "8.0.19-7"
+    backupAgent: "2.15.0"
+- name: "8.0.17"
+  components:
+    engine: "8.0.17-6"
+    configServer: "8.0.17-6"
+    proxy: "8.0.17-6"
+    backupAgent: "2.15.0"
 - name: "8.0.12"
   components:
     engine: "8.0.12-4"
@@ -74,6 +110,30 @@ versions:
     configServer: "7.0.43-23"
     proxy: "7.0.43-23"
     backupAgent: "2.15.0"
+- name: "7.0.37"
+  components:
+    engine: "7.0.37-20"
+    configServer: "7.0.37-20"
+    proxy: "7.0.37-20"
+    backupAgent: "2.15.0"
+- name: "7.0.30"
+  components:
+    engine: "7.0.30-16"
+    configServer: "7.0.30-16"
+    proxy: "7.0.30-16"
+    backupAgent: "2.15.0"
+- name: "7.0.28"
+  components:
+    engine: "7.0.28-15"
+    configServer: "7.0.28-15"
+    proxy: "7.0.28-15"
+    backupAgent: "2.15.0"
+- name: "7.0.24"
+  components:
+    engine: "7.0.24-13"
+    configServer: "7.0.24-13"
+    proxy: "7.0.24-13"
+    backupAgent: "2.15.0"
 - name: "7.0.18"
   components:
     engine: "7.0.18-11"
@@ -85,6 +145,18 @@ versions:
     engine: "6.0.29-23"
     configServer: "6.0.29-23"
     proxy: "6.0.29-23"
+    backupAgent: "2.15.0"
+- name: "6.0.27"
+  components:
+    engine: "6.0.27-21"
+    configServer: "6.0.27-21"
+    proxy: "6.0.27-21"
+    backupAgent: "2.15.0"
+- name: "6.0.25"
+  components:
+    engine: "6.0.25-20"
+    configServer: "6.0.25-20"
+    proxy: "6.0.25-20"
     backupAgent: "2.15.0"
 - name: "6.0.21"
   components:

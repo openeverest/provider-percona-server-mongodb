@@ -1,0 +1,65 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: version-matrix
+spec:
+  description: |
+    Builds added to close gaps against the operator 1.23 version matrix
+    (openeverest/openeverest#2467): one per series (6.0, 7.0, 8.0) is
+    provisioned by its bundle name to confirm the catalog resolves it to the
+    expected mongod image and the Instance reaches Ready.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,psmdb,pods,pvc -o wide
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-server-mongodb
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: 6.0-series
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 10-assert.yaml
+      finally:
+        - delete:
+            ref:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              name: psmdb-6-0-series
+
+    - name: 7.0-series
+      try:
+        - apply:
+            file: 20-create-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 20-assert.yaml
+      finally:
+        - delete:
+            ref:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              name: psmdb-7-0-series
+
+    - name: 8.0-series
+      try:
+        - apply:
+            file: 30-create-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 30-assert.yaml
+      finally:
+        - delete:
+            ref:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              name: psmdb-8-0-series
+

@@ -1,0 +1,23 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: psmdb-6-0-series
+spec:
+  providerRef:
+    name: percona-server-mongodb
+  # 6.0.27-21: a 1.23 version-matrix build missing from the catalog
+  # (openeverest/openeverest#2467).
+  version: "6.0.27"
+  topology:
+    type: replicaSet
+  components:
+    engine:
+      type: mongod
+      replicas: 1
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
+      storage:
+        size: 2Gi
+
