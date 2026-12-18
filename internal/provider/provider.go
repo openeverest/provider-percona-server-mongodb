@@ -193,6 +193,11 @@ func SyncPSMDB(c *controller.Context) error {
 		return err
 	}
 	psmdb.Spec.StorageScaling = storageScaling
+	vpa, err := instanceVPASpec(c.Instance())
+	if err != nil {
+		return err
+	}
+	psmdb.Spec.VPA = vpa
 
 	// Set the image: use the user-specified image if provided, otherwise resolve
 	// from the version bundle (engine.Version is populated by the provider-runtime)

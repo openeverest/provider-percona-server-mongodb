@@ -1,0 +1,11 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: psmdb-vpa
+status:
+  vpaStatus:
+    rs0:
+      recommended:
+        cpu: 400m
+        memory: 600Mi
+      (lastAppliedAt == null): true

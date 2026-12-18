@@ -81,6 +81,7 @@ Stateful workloads additionally report:
 | Persistent storage | ✅ | `spec.components.engine.storage` |
 | Storage expansion | ✅ | when the StorageClass allows volume expansion |
 | Storage shrink | ✅ | opt in with `spec.parameters.storageScaling.enableVolumeShrink`; replaces and resynchronizes each PVC on a healthy cluster |
+| Vertical pod autoscaling | ✅ | `spec.parameters.vpa` consumes recommendations from externally managed VPA objects; the provider and VPA controller must not both update pods |
 | Backups (on demand) | ✅ | operator-native (`executionMode: ProviderManaged`) via Percona Backup for MongoDB |
 | Backups (scheduled) | ✅ | per-storage schedules on `spec.backup.storages[].schedules[]` |
 | Point-in-time recovery | ✅ | one storage may enable PITR |
@@ -378,6 +379,35 @@ Clients that trust the company CA verify the instance without extra configuratio
 connection secret's `ca.crt` is the company CA as well. To connect with an external name
 such as `mongo.company.com`, issue a certificate with a cert-manager `Certificate` that lists
 it next to the in-cluster names above, and set `certificateSecretName` to its secret.
+
+### Vertical pod autoscaling
+
+The provider can consume recommendations from externally managed
+`VerticalPodAutoscaler` objects:
+
+```yaml
+spec:
+  parameters:
+    vpa:
+      enabled: true
+      updateMode: Auto
+      controlledValues: RequestsOnly
+      stabilizationWindow: 5m
+      minAllowed:
+        cpu: 250m
+        memory: 512Mi
+      maxAllowed:
+        cpu: "4"
+        memory: 4Gi
+```
+
+Install the VPA CRD and recommender separately and leave every VPA object's own
+`updatePolicy.updateMode` at `Off`; the PSMDB operator is the single writer of pod
+resources. The operator uses standard object names such as
+`<instance>-rs0-vpa`, `<instance>-cfg-vpa`, and `<instance>-mongos-vpa`.
+`Off` only records recommendations in PSMDB status. `Auto` applies them through
+SmartUpdate, optionally resizing running containers in place when
+`inPlaceResize` is enabled and the cluster supports it.
 
 ### Pod scheduling
 

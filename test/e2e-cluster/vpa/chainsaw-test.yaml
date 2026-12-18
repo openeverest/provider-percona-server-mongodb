@@ -1,0 +1,82 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: vpa
+spec:
+  description: |
+    Verify that provider VPA parameters reach the operator, recommendations
+    are observed without pod changes in Off mode, and Auto mode applies them
+    without rewriting the declared Instance resources.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,psmdb,vpa,statefulset,pods -o wide
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-server-mongodb
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+        - apply:
+            file: vpa-crd.yaml
+        - script:
+            timeout: 2m
+            content: kubectl wait --for=condition=Established crd/verticalpodautoscalers.autoscaling.k8s.io --timeout=90s
+
+    - name: create-cluster
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 10-assert.yaml
+
+    - name: observe-recommendation
+      try:
+        - apply:
+            file: 20-create-vpa.yaml
+        - script:
+            content: |
+              set -e
+              kubectl -n $NAMESPACE patch vpa psmdb-vpa-rs0-vpa \
+                --type=merge --subresource=status \
+                -p '{"status":{"recommendation":{"containerRecommendations":[{"containerName":"mongod","target":{"cpu":"400m","memory":"600Mi"},"lowerBound":{"cpu":"400m","memory":"600Mi"},"upperBound":{"cpu":"400m","memory":"600Mi"}}]}}}'
+        - assert:
+            timeout: 5m
+            file: 20-assert-observed.yaml
+        - script:
+            content: |
+              set -e
+              cpu=$(kubectl -n $NAMESPACE get sts psmdb-vpa-rs0 -o jsonpath='{.spec.template.spec.containers[?(@.name=="mongod")].resources.requests.cpu}')
+              memory=$(kubectl -n $NAMESPACE get sts psmdb-vpa-rs0 -o jsonpath='{.spec.template.spec.containers[?(@.name=="mongod")].resources.requests.memory}')
+              test "$cpu" = 300m
+              test "$memory" = 512Mi
+
+    - name: apply-recommendation
+      try:
+        - patch:
+            resource:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              metadata:
+                name: psmdb-vpa
+              spec:
+                parameters:
+                  vpa:
+                    updateMode: Auto
+        - assert:
+            timeout: 15m
+            file: 30-assert-applied.yaml
+        - script:
+            content: |
+              set -e
+              cpu=$(kubectl -n $NAMESPACE get sts psmdb-vpa-rs0 -o jsonpath='{.spec.template.spec.containers[?(@.name=="mongod")].resources.requests.cpu}')
+              memory=$(kubectl -n $NAMESPACE get sts psmdb-vpa-rs0 -o jsonpath='{.spec.template.spec.containers[?(@.name=="mongod")].resources.requests.memory}')
+              declared_cpu=$(kubectl -n $NAMESPACE get instance psmdb-vpa -o jsonpath='{.spec.components.engine.resources.requests.cpu}')
+              declared_memory=$(kubectl -n $NAMESPACE get instance psmdb-vpa -o jsonpath='{.spec.components.engine.resources.requests.memory}')
+              test "$cpu" = 400m
+              test "$memory" = 600Mi
+              test "$declared_cpu" = 300m
+              test "$declared_memory" = 512Mi

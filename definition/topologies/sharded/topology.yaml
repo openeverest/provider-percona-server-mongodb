@@ -514,6 +514,53 @@ ui:
               widgetType: podSchedulingPolicy
           componentsOrder:
             - policy
+        vpa:
+          uiType: group
+          groupType: bordered
+          label: "Vertical pod autoscaling"
+          description: "Consume recommendations from externally managed VerticalPodAutoscaler objects."
+          components:
+            enabled:
+              uiType: toggle
+              path: spec.parameters.vpa.enabled
+              fieldParams:
+                label: "Use VPA recommendations"
+                defaultValue: false
+                helperText: "Create a VPA object per StatefulSet with updatePolicy.updateMode set to Off. The operator uses its standard <instance>-<component>-vpa names."
+            updateMode:
+              uiType: select
+              path: spec.parameters.vpa.updateMode
+              fieldParams:
+                label: "Recommendation mode"
+                defaultValue: "Off"
+                options:
+                  - label: "Observe only"
+                    value: "Off"
+                  - label: "Apply automatically"
+                    value: "Auto"
+            controlledValues:
+              uiType: select
+              path: spec.parameters.vpa.controlledValues
+              fieldParams:
+                label: "Apply recommendations to"
+                defaultValue: "RequestsOnly"
+                options:
+                  - label: "Requests only"
+                    value: "RequestsOnly"
+                  - label: "Requests and limits"
+                    value: "RequestsAndLimits"
+            inPlaceResize:
+              uiType: toggle
+              path: spec.parameters.vpa.inPlaceResize
+              fieldParams:
+                label: "Resize running pods in place"
+                defaultValue: false
+                helperText: "Available with Kubernetes 1.33 or newer and automatic mode. The operator falls back to a restart when a pod cannot be resized."
+          componentsOrder:
+            - enabled
+            - updateMode
+            - controlledValues
+            - inPlaceResize
         backupNumParallelCollections:
           uiType: number
           path: spec.components.backupAgent.parameters.numParallelCollections
@@ -589,6 +636,7 @@ ui:
         - configuration
         - storageShrink
         - podSchedulingPolicy
+        - vpa
         - backupNumParallelCollections
         - restoreNumParallelCollections
         - oplogSpanMin

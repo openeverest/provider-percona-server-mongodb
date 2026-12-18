@@ -168,6 +168,10 @@ test-e2e-cluster-hidden: ## Run hidden members e2e-cluster test (requires a runn
 test-e2e-cluster-storage-scaling: ## Run storage scaling tests (requires PSMDB operator and an expandable CSI driver).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/storage-scaling
 
+.PHONY: test-e2e-cluster-vpa
+test-e2e-cluster-vpa: ## Run VPA recommendation e2e-cluster test (requires a running PSMDB operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/vpa
+
 .PHONY: test-e2e-cluster-versions
 test-e2e-cluster-versions: ## Run version-matrix e2e-cluster test, one build per series (requires a running PSMDB operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/versions

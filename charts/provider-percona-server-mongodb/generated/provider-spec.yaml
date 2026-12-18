@@ -328,6 +328,53 @@ spec:
               description: Mode controls which connections must use TLS.
               type: string
           type: object
+        vpa:
+          description: |-
+            VPA configures the operator's use of recommendations from externally
+            managed VerticalPodAutoscaler objects.
+          properties:
+            controlledValues:
+              default: RequestsOnly
+              description: |-
+                ControlledValues selects whether recommendations change requests only,
+                or requests and the corresponding limits.
+              enum:
+                - RequestsOnly
+                - RequestsAndLimits
+              type: string
+            enabled:
+              description: Enabled activates VPA recommendation reading.
+              type: boolean
+            inPlaceResize:
+              description: |-
+                InPlaceResize applies VPA recommendations without recreating pods when
+                Kubernetes and the PSMDB operator can resize the running containers.
+              type: boolean
+            maxAllowed:
+              additionalProperties:
+                type: string
+              description: MaxAllowed sets cluster-wide recommendation ceilings.
+              type: object
+            minAllowed:
+              additionalProperties:
+                type: string
+              description: MinAllowed sets cluster-wide recommendation floors.
+              type: object
+            stabilizationWindow:
+              description: |-
+                StabilizationWindow is the minimum interval between applied
+                recommendations. Defaults to 5m.
+              type: string
+            updateMode:
+              default: "Off"
+              description: |-
+                UpdateMode records recommendations without changing pods (Off), or
+                applies them through the operator's SmartUpdate strategy (Auto).
+              enum:
+                - "Off"
+                - Auto
+              type: string
+          type: object
       type: object
   release:
     version: 0.6.0
@@ -727,11 +774,59 @@ spec:
                 label: Allow storage shrink
               path: spec.parameters.storageScaling.enableVolumeShrink
               uiType: toggle
+            vpa:
+              components:
+                controlledValues:
+                  fieldParams:
+                    defaultValue: RequestsOnly
+                    label: Apply recommendations to
+                    options:
+                      - label: Requests only
+                        value: RequestsOnly
+                      - label: Requests and limits
+                        value: RequestsAndLimits
+                  path: spec.parameters.vpa.controlledValues
+                  uiType: select
+                enabled:
+                  fieldParams:
+                    defaultValue: false
+                    helperText: Create a VPA object per StatefulSet with updatePolicy.updateMode set to Off, for example <instance>-rs0-vpa.
+                    label: Use VPA recommendations
+                  path: spec.parameters.vpa.enabled
+                  uiType: toggle
+                inPlaceResize:
+                  fieldParams:
+                    defaultValue: false
+                    helperText: Available with Kubernetes 1.33 or newer and automatic mode. The operator falls back to a restart when a pod cannot be resized.
+                    label: Resize running pods in place
+                  path: spec.parameters.vpa.inPlaceResize
+                  uiType: toggle
+                updateMode:
+                  fieldParams:
+                    defaultValue: "Off"
+                    label: Recommendation mode
+                    options:
+                      - label: Observe only
+                        value: "Off"
+                      - label: Apply automatically
+                        value: Auto
+                  path: spec.parameters.vpa.updateMode
+                  uiType: select
+              componentsOrder:
+                - enabled
+                - updateMode
+                - controlledValues
+                - inPlaceResize
+              description: Consume recommendations from externally managed VerticalPodAutoscaler objects.
+              groupType: bordered
+              label: Vertical pod autoscaling
+              uiType: group
           componentsOrder:
             - externalAccess
             - configuration
             - storageShrink
             - podSchedulingPolicy
+            - vpa
             - backupNumParallelCollections
             - restoreNumParallelCollections
             - oplogSpanMin
@@ -1156,10 +1251,58 @@ spec:
                 label: Allow storage shrink
               path: spec.parameters.storageScaling.enableVolumeShrink
               uiType: toggle
+            vpa:
+              components:
+                controlledValues:
+                  fieldParams:
+                    defaultValue: RequestsOnly
+                    label: Apply recommendations to
+                    options:
+                      - label: Requests only
+                        value: RequestsOnly
+                      - label: Requests and limits
+                        value: RequestsAndLimits
+                  path: spec.parameters.vpa.controlledValues
+                  uiType: select
+                enabled:
+                  fieldParams:
+                    defaultValue: false
+                    helperText: Create a VPA object per StatefulSet with updatePolicy.updateMode set to Off. The operator uses its standard <instance>-<component>-vpa names.
+                    label: Use VPA recommendations
+                  path: spec.parameters.vpa.enabled
+                  uiType: toggle
+                inPlaceResize:
+                  fieldParams:
+                    defaultValue: false
+                    helperText: Available with Kubernetes 1.33 or newer and automatic mode. The operator falls back to a restart when a pod cannot be resized.
+                    label: Resize running pods in place
+                  path: spec.parameters.vpa.inPlaceResize
+                  uiType: toggle
+                updateMode:
+                  fieldParams:
+                    defaultValue: "Off"
+                    label: Recommendation mode
+                    options:
+                      - label: Observe only
+                        value: "Off"
+                      - label: Apply automatically
+                        value: Auto
+                  path: spec.parameters.vpa.updateMode
+                  uiType: select
+              componentsOrder:
+                - enabled
+                - updateMode
+                - controlledValues
+                - inPlaceResize
+              description: Consume recommendations from externally managed VerticalPodAutoscaler objects.
+              groupType: bordered
+              label: Vertical pod autoscaling
+              uiType: group
           componentsOrder:
             - configuration
             - storageShrink
             - podSchedulingPolicy
+            - vpa
             - backupNumParallelCollections
             - restoreNumParallelCollections
             - oplogSpanMin

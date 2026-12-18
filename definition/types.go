@@ -38,6 +38,11 @@ type Parameters struct {
 	// StorageScaling configures PVC resize behavior.
 	// +optional
 	StorageScaling *StorageScalingParameters `json:"storageScaling,omitempty"`
+
+	// VPA configures the operator's use of recommendations from externally
+	// managed VerticalPodAutoscaler objects.
+	// +optional
+	VPA *VPAParameters `json:"vpa,omitempty"`
 }
 
 // StorageScalingParameters configures operator-managed storage resizing.
@@ -54,6 +59,65 @@ type StorageScalingParameters struct {
 	// +kubebuilder:validation:Maximum=99
 	// +optional
 	MaxDiskUsagePercent *int `json:"maxDiskUsagePercent,omitempty"`
+}
+
+// VPAUpdateMode controls whether recommendations are observed or applied.
+// +kubebuilder:validation:Enum=Off;Auto
+type VPAUpdateMode string
+
+const (
+	VPAUpdateModeOff  VPAUpdateMode = "Off"
+	VPAUpdateModeAuto VPAUpdateMode = "Auto"
+)
+
+// VPAControlledValues selects the resource fields a recommendation may change.
+// +kubebuilder:validation:Enum=RequestsOnly;RequestsAndLimits
+type VPAControlledValues string
+
+const (
+	VPAControlledValuesRequestsOnly      VPAControlledValues = "RequestsOnly"
+	VPAControlledValuesRequestsAndLimits VPAControlledValues = "RequestsAndLimits"
+)
+
+// VPAResourceList is a set of resource quantity strings, such as
+// cpu: "250m" and memory: "512Mi".
+type VPAResourceList map[string]string
+
+// VPAParameters configures the PSMDB operator to consume external VPA
+// recommendations. The provider never creates VPA objects or their recommender.
+type VPAParameters struct {
+	// Enabled activates VPA recommendation reading.
+	Enabled bool `json:"enabled,omitempty"`
+
+	// UpdateMode records recommendations without changing pods (Off), or
+	// applies them through the operator's SmartUpdate strategy (Auto).
+	// +default="Off"
+	// +optional
+	UpdateMode VPAUpdateMode `json:"updateMode,omitempty"`
+
+	// ControlledValues selects whether recommendations change requests only,
+	// or requests and the corresponding limits.
+	// +default="RequestsOnly"
+	// +optional
+	ControlledValues VPAControlledValues `json:"controlledValues,omitempty"`
+
+	// MinAllowed sets cluster-wide recommendation floors.
+	// +optional
+	MinAllowed VPAResourceList `json:"minAllowed,omitempty"`
+
+	// MaxAllowed sets cluster-wide recommendation ceilings.
+	// +optional
+	MaxAllowed VPAResourceList `json:"maxAllowed,omitempty"`
+
+	// StabilizationWindow is the minimum interval between applied
+	// recommendations. Defaults to 5m.
+	// +optional
+	StabilizationWindow string `json:"stabilizationWindow,omitempty"`
+
+	// InPlaceResize applies VPA recommendations without recreating pods when
+	// Kubernetes and the PSMDB operator can resize the running containers.
+	// +optional
+	InPlaceResize bool `json:"inPlaceResize,omitempty"`
 }
 
 // TLSMode controls which connections must use TLS.

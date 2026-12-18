@@ -1,0 +1,26 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: psmdb-vpa
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: psmdb-vpa
+spec:
+  vpa:
+    enabled: true
+    updateMode: "Off"
+    controlledValues: RequestsOnly
+    minAllowed:
+      cpu: 300m
+      memory: 512Mi
+    maxAllowed:
+      cpu: 800m
+      memory: 1Gi
+    stabilizationWindow: 5s
+status:
+  state: ready
