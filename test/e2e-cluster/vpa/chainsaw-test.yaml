@@ -80,3 +80,11 @@ spec:
               test "$memory" = 600Mi
               test "$declared_cpu" = 300m
               test "$declared_memory" = 512Mi
+
+    - name: cleanup-cluster
+      try:
+        - script:
+            timeout: 10m
+            content: |
+              kubectl -n $NAMESPACE delete instance psmdb-vpa --wait=true --timeout=8m
+              kubectl -n $NAMESPACE delete psmdb psmdb-vpa --ignore-not-found --wait=true --timeout=8m
