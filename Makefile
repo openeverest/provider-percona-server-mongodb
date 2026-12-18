@@ -164,6 +164,10 @@ test-e2e-cluster-backup-import: ## Run backup import test.
 test-e2e-cluster-hidden: ## Run hidden members e2e-cluster test (requires a running PSMDB operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/hidden
 
+.PHONY: test-e2e-cluster-storage-scaling
+test-e2e-cluster-storage-scaling: ## Run storage expansion and shrink e2e-cluster tests (requires a running PSMDB operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/storage-scaling
+
 .PHONY: test-e2e-cluster-versions
 test-e2e-cluster-versions: ## Run version-matrix e2e-cluster test, one build per series (requires a running PSMDB operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/versions

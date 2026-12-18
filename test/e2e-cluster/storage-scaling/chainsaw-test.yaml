@@ -1,0 +1,106 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: storage-scaling
+spec:
+  description: |
+    Verify that a running MongoDB replica set expands every PVC, then shrinks
+    all three by replacing and resynchronizing them without losing data.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,psmdb,pods,pvc -o wide
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-server-mongodb
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-cluster
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 10-assert.yaml
+        - script:
+            content: |
+              set -e
+              secret=everest-secrets-psmdb-storage-scaling
+              user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_USER}' | base64 -d)
+              pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_PASSWORD}' | base64 -d)
+              kubectl -n $NAMESPACE exec psmdb-storage-scaling-rs0-0 -c mongod -- \
+                mongosh --quiet "mongodb://$user:$pass@localhost:27017/admin" \
+                --eval 'db.getSiblingDB("storage_e2e").documents.insertOne({_id: "before-shrink"})'
+
+    - name: expand-storage
+      try:
+        - patch:
+            resource:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              metadata:
+                name: psmdb-storage-scaling
+              spec:
+                components:
+                  engine:
+                    storage:
+                      size: 12Gi
+        - assert:
+            timeout: 10m
+            file: 20-assert-expanded.yaml
+
+    - name: record-expanded-volumes
+      try:
+        - script:
+            content: |
+              set -e
+              kubectl -n $NAMESPACE get pvc \
+                -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.uid}{"\n"}{end}' \
+                | awk '$1 ~ /^mongod-data-psmdb-storage-scaling-rs0-/ {print $2}' \
+                | sort > /tmp/original-pvc-uids
+              test "$(wc -l < /tmp/original-pvc-uids)" -eq 3
+              kubectl -n $NAMESPACE create configmap storage-scaling-original-uids \
+                --from-file=uids=/tmp/original-pvc-uids
+
+    - name: shrink-storage
+      try:
+        - patch:
+            resource:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              metadata:
+                name: psmdb-storage-scaling
+              spec:
+                components:
+                  engine:
+                    storage:
+                      size: 10Gi
+        - assert:
+            timeout: 20m
+            file: 30-assert-shrunk.yaml
+        - script:
+            timeout: 5m
+            content: |
+              set -e
+              original=$(mktemp)
+              current=$(mktemp)
+              kubectl -n $NAMESPACE get configmap storage-scaling-original-uids \
+                -o jsonpath='{.data.uids}' | sed '/^$/d' > "$original"
+              kubectl -n $NAMESPACE get pvc \
+                -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.uid}{"\n"}{end}' \
+                | awk '$1 ~ /^mongod-data-psmdb-storage-scaling-rs0-/ {print $2}' \
+                | sort > "$current"
+              test "$(wc -l < \"$current\")" -eq 3
+              test -z "$(comm -12 \"$original\" \"$current\")"
+
+              secret=everest-secrets-psmdb-storage-scaling
+              user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_USER}' | base64 -d)
+              pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_PASSWORD}' | base64 -d)
+              docs=$(kubectl -n $NAMESPACE exec psmdb-storage-scaling-rs0-0 -c mongod -- \
+                mongosh --quiet "mongodb://$user:$pass@localhost:27017/admin" \
+                --eval 'db.getSiblingDB("storage_e2e").documents.countDocuments({_id: "before-shrink"})')
+              test "$docs" = 1

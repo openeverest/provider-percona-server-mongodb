@@ -189,11 +189,6 @@ ui:
                         min: 1
                         int: true
                         required: true
-                        modes:
-                          edit:
-                            celExpressions:
-                              - celExpr: "spec.components.engine.storage.size >= original.spec.components.engine.storage.size"
-                                message: "Disk size cannot be decreased"
                   componentsOrder:
                     - cpu
                     - memory
@@ -279,13 +274,6 @@ ui:
                         min: 1
                         int: true
                         required: true
-                        modes:
-                          edit:
-                            celExpressions:
-                              # Instances created before config server disk was
-                              # configurable have no original value to compare.
-                              - celExpr: "!has(original.spec.components.configServer.storage.size) || spec.components.configServer.storage.size >= original.spec.components.configServer.storage.size"
-                                message: "Disk size cannot be decreased"
                   componentsOrder:
                     - cpu
                     - memory

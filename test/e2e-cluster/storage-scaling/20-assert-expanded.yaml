@@ -1,0 +1,49 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: psmdb-storage-scaling
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: psmdb-storage-scaling
+spec:
+  replsets:
+    - name: rs0
+      volumeSpec:
+        persistentVolumeClaim:
+          resources:
+            requests:
+              storage: 12Gi
+status:
+  state: ready
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongod-data-psmdb-storage-scaling-rs0-0
+spec:
+  resources:
+    requests:
+      storage: 12Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongod-data-psmdb-storage-scaling-rs0-1
+spec:
+  resources:
+    requests:
+      storage: 12Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongod-data-psmdb-storage-scaling-rs0-2
+spec:
+  resources:
+    requests:
+      storage: 12Gi

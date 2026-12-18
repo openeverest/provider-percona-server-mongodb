@@ -90,7 +90,10 @@ func defaultSpec() psmdbv1.PerconaServerMongoDBSpec {
 		Sharding: psmdbv1.Sharding{
 			Enabled: false,
 		},
-		VolumeExpansionEnabled: true, //nolint:staticcheck // operator v1.23 still honours it; moving to StorageScaling is separate
+		StorageScaling: &psmdbv1.StorageScalingSpec{
+			EnableVolumeScaling: true,
+			EnableVolumeShrink:  true,
+		},
 	}
 }
 

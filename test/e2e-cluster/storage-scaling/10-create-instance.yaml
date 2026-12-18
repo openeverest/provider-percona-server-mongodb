@@ -1,0 +1,19 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: psmdb-storage-scaling
+spec:
+  providerRef:
+    name: percona-server-mongodb
+  topology:
+    type: replicaSet
+  components:
+    engine:
+      type: mongod
+      replicas: 3
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
+      storage:
+        size: 10Gi

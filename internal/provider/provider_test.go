@@ -87,6 +87,33 @@ func backupWithOrigin(name string, originType backupv1alpha1.BackupOriginType) *
 	}
 }
 
+func TestDefaultSpecEnablesStorageScaling(t *testing.T) {
+	t.Parallel()
+
+	spec := defaultSpec()
+
+	require.NotNil(t, spec.StorageScaling)
+	assert.True(t, spec.StorageScaling.EnableVolumeScaling)
+	assert.True(t, spec.StorageScaling.EnableVolumeShrink)
+}
+
+func TestProviderUIAllowsBidirectionalStorageScaling(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(filepath.Clean(providerSpecPath))
+	require.NoError(t, err)
+
+	content := string(raw)
+	assert.NotContains(t, content, "Disk size cannot be decreased")
+	for _, path := range []string{
+		"spec.components.engine.storage.size",
+		"spec.components.hidden.storage.size",
+		"spec.components.configServer.storage.size",
+	} {
+		assert.Contains(t, content, path)
+	}
+}
+
 func dataSourceBackup(backupName string) *backupv1alpha1.DataSource {
 	return &backupv1alpha1.DataSource{
 		Type: backupv1alpha1.DataSourceTypeBackup,
