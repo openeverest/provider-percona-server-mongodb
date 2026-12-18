@@ -20,6 +20,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -79,4 +80,45 @@ func TestInstanceStorageScalingSpec(t *testing.T) {
 
 		require.ErrorContains(t, err, "decode parameters")
 	})
+}
+
+func TestValidateStorageTransition(t *testing.T) {
+	t.Parallel()
+
+	for _, component := range []string{"engine", "hidden", "configServer"} {
+		component := component
+		t.Run(component, func(t *testing.T) {
+			t.Parallel()
+
+			old := &corev1alpha1.Instance{
+				Spec: corev1alpha1.InstanceSpec{
+					Components: map[string]corev1alpha1.ComponentSpec{
+						component: {
+							Storage: &corev1alpha1.Storage{
+								Size: resource.MustParse("12Gi"),
+							},
+						},
+					},
+				},
+			}
+			updated := old.DeepCopy()
+			updatedComponent := updated.Spec.Components[component]
+			updatedComponent.Storage.Size = resource.MustParse("10Gi")
+			updated.Spec.Components[component] = updatedComponent
+
+			errs := validateStorageTransition(updated, old)
+			require.Len(t, errs, 1)
+			assert.Contains(t, errs[0].Detail, "enableVolumeShrink=true")
+
+			enabled, err := json.Marshal(definition.Parameters{
+				StorageScaling: &definition.StorageScalingParameters{
+					EnableVolumeShrink: true,
+				},
+			})
+			require.NoError(t, err)
+			updated.Spec.Parameters = &runtime.RawExtension{Raw: enabled}
+
+			assert.Empty(t, validateStorageTransition(updated, old))
+		})
+	}
 }

@@ -159,6 +159,11 @@ ui:
                     min: 1
                     int: true
                     required: true
+                    modes:
+                      edit:
+                        celExpressions:
+                          - celExpr: "spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)"
+                            message: "Enable Allow storage shrink before decreasing disk size"
               componentsOrder:
                 - cpu
                 - memory
@@ -236,6 +241,11 @@ ui:
                     min: 1
                     int: true
                     required: true
+                    modes:
+                      edit:
+                        celExpressions:
+                          - celExpr: "!has(original.spec.components.hidden.storage.size) || spec.components.hidden.storage.size >= original.spec.components.hidden.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)"
+                            message: "Enable Allow storage shrink before decreasing disk size"
               componentsOrder:
                 - cpu
                 - memory

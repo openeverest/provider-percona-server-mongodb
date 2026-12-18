@@ -79,6 +79,7 @@ func (p *PSMDBProvider) Validate(in controller.ValidationInput) controller.Valid
 	errs = append(errs, validateDataSource(instance)...)
 	errs = append(errs, validateEngine(instance.Spec.Components)...)
 	errs = append(errs, validateHidden(instance.Spec.Components)...)
+	errs = append(errs, validateStorageTransition(instance, in.Old)...)
 	if instance.GetTopologyType() == "sharded" {
 		errs = append(errs, validateShardedTopology(instance.Spec.Components)...)
 	}
@@ -86,6 +87,37 @@ func (p *PSMDBProvider) Validate(in controller.ValidationInput) controller.Valid
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
 
 	return controller.ValidationResult{Errors: errs}
+}
+
+func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
+	if old == nil {
+		return nil
+	}
+
+	scaling, err := instanceStorageScalingSpec(in)
+	if err != nil || !scaling.EnableVolumeShrink {
+		var errs field.ErrorList
+		for _, name := range []string{
+			common.ComponentEngine,
+			common.ComponentHidden,
+			common.ComponentConfigServer,
+		} {
+			updatedComponent, updatedOK := in.Spec.Components[name]
+			oldComponent, oldOK := old.Spec.Components[name]
+			if !updatedOK || !oldOK ||
+				updatedComponent.Storage == nil || oldComponent.Storage == nil ||
+				updatedComponent.Storage.Size.Cmp(oldComponent.Storage.Size) >= 0 {
+				continue
+			}
+
+			errs = append(errs, field.Forbidden(
+				componentsPath.Key(name).Child("storage", "size"),
+				"storage shrink requires spec.parameters.storageScaling.enableVolumeShrink=true",
+			))
+		}
+		return errs
+	}
+	return nil
 }
 
 // ValidateReferences checks the rules that read other objects: the user
