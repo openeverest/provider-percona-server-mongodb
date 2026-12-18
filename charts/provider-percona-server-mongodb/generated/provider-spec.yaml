@@ -253,6 +253,23 @@ spec:
         Parameters defines instance-wide structured parameters that apply to the
         entire cluster (Instance.spec.parameters).
       properties:
+        storageScaling:
+          description: StorageScaling configures PVC resize behavior.
+          properties:
+            enableVolumeShrink:
+              default: false
+              description: |-
+                EnableVolumeShrink permits decreasing PVC requests. The operator
+                replaces and resynchronizes each volume one member at a time.
+              type: boolean
+            maxDiskUsagePercent:
+              description: |-
+                MaxDiskUsagePercent caps how full a source volume may be before the
+                operator rejects a shrink operation. Defaults to 80.
+              maximum: 99
+              minimum: 1
+              type: integer
+          type: object
         tls:
           description: |-
             TLS configures encryption in transit, between clients and the instance
@@ -703,9 +720,17 @@ spec:
               validation:
                 int: true
                 min: 1
+            storageShrink:
+              fieldParams:
+                defaultValue: false
+                helperText: When enabled, decreasing disk size replaces and resynchronizes each PVC. The cluster must be healthy with no backup or restore running.
+                label: Allow storage shrink
+              path: spec.parameters.storageScaling.enableVolumeShrink
+              uiType: toggle
           componentsOrder:
             - externalAccess
             - configuration
+            - storageShrink
             - podSchedulingPolicy
             - backupNumParallelCollections
             - restoreNumParallelCollections
@@ -1114,8 +1139,16 @@ spec:
               validation:
                 int: true
                 min: 1
+            storageShrink:
+              fieldParams:
+                defaultValue: false
+                helperText: When enabled, decreasing disk size replaces and resynchronizes each PVC. The cluster must be healthy with no backup or restore running.
+                label: Allow storage shrink
+              path: spec.parameters.storageScaling.enableVolumeShrink
+              uiType: toggle
           componentsOrder:
             - configuration
+            - storageShrink
             - podSchedulingPolicy
             - backupNumParallelCollections
             - restoreNumParallelCollections

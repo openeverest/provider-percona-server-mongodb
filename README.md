@@ -80,7 +80,7 @@ Stateful workloads additionally report:
 |---|---|---|
 | Persistent storage | ✅ | `spec.components.engine.storage` |
 | Storage expansion | ✅ | when the StorageClass allows volume expansion |
-| Storage shrink | ✅ | replaces and resynchronizes each PVC; requires a healthy cluster with no backup or restore running |
+| Storage shrink | ✅ | opt in with `spec.parameters.storageScaling.enableVolumeShrink`; replaces and resynchronizes each PVC on a healthy cluster |
 | Backups (on demand) | ✅ | operator-native (`executionMode: ProviderManaged`) via Percona Backup for MongoDB |
 | Backups (scheduled) | ✅ | per-storage schedules on `spec.backup.storages[].schedules[]` |
 | Point-in-time recovery | ✅ | one storage may enable PITR |

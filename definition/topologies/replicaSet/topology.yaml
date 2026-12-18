@@ -380,6 +380,13 @@ ui:
             multiline: true
             minRows: 3
             maxRows: 8
+        storageShrink:
+          uiType: toggle
+          path: spec.parameters.storageScaling.enableVolumeShrink
+          fieldParams:
+            label: "Allow storage shrink"
+            defaultValue: false
+            helperText: "When enabled, decreasing disk size replaces and resynchronizes each PVC. The cluster must be healthy with no backup or restore running."
         podSchedulingPolicy:
           uiType: group
           groupType: bordered
@@ -465,6 +472,7 @@ ui:
       componentsOrder:
         - externalAccess
         - configuration
+        - storageShrink
         - podSchedulingPolicy
         - backupNumParallelCollections
         - restoreNumParallelCollections

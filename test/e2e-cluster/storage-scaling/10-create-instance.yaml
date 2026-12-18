@@ -7,6 +7,9 @@ spec:
     name: percona-server-mongodb
   topology:
     type: replicaSet
+  parameters:
+    storageScaling:
+      enableVolumeShrink: true
   components:
     engine:
       type: mongod

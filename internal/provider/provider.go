@@ -92,7 +92,6 @@ func defaultSpec() psmdbv1.PerconaServerMongoDBSpec {
 		},
 		StorageScaling: &psmdbv1.StorageScalingSpec{
 			EnableVolumeScaling: true,
-			EnableVolumeShrink:  true,
 		},
 	}
 }
@@ -189,6 +188,11 @@ func SyncPSMDB(c *controller.Context) error {
 	engine := c.Instance().Spec.Components[common.ComponentEngine]
 	// No need to check if engine is nil, it is guaranteed to be present by the validator
 	psmdb.Spec.Unsafe = unsafeFlags(c)
+	storageScaling, err := instanceStorageScalingSpec(c.Instance())
+	if err != nil {
+		return err
+	}
+	psmdb.Spec.StorageScaling = storageScaling
 
 	// Set the image: use the user-specified image if provided, otherwise resolve
 	// from the version bundle (engine.Version is populated by the provider-runtime)

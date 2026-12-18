@@ -486,6 +486,13 @@ ui:
             multiline: true
             minRows: 3
             maxRows: 8
+        storageShrink:
+          uiType: toggle
+          path: spec.parameters.storageScaling.enableVolumeShrink
+          fieldParams:
+            label: "Allow storage shrink"
+            defaultValue: false
+            helperText: "When enabled, decreasing disk size replaces and resynchronizes each PVC. The cluster must be healthy with no backup or restore running."
         podSchedulingPolicy:
           uiType: group
           groupType: bordered
@@ -570,6 +577,7 @@ ui:
             helperText: "PBM's restore.downloadChunkMb setting. Chunk size PBM downloads at a time when restoring this database. Leave empty for the PBM default."
       componentsOrder:
         - configuration
+        - storageShrink
         - podSchedulingPolicy
         - backupNumParallelCollections
         - restoreNumParallelCollections

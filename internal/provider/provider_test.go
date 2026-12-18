@@ -94,7 +94,7 @@ func TestDefaultSpecEnablesStorageScaling(t *testing.T) {
 
 	require.NotNil(t, spec.StorageScaling)
 	assert.True(t, spec.StorageScaling.EnableVolumeScaling)
-	assert.True(t, spec.StorageScaling.EnableVolumeShrink)
+	assert.False(t, spec.StorageScaling.EnableVolumeShrink)
 }
 
 func TestProviderUIAllowsBidirectionalStorageScaling(t *testing.T) {

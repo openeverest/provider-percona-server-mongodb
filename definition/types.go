@@ -34,6 +34,26 @@ type Parameters struct {
 	// and between its members.
 	// +optional
 	TLS *TLSParameters `json:"tls,omitempty"`
+
+	// StorageScaling configures PVC resize behavior.
+	// +optional
+	StorageScaling *StorageScalingParameters `json:"storageScaling,omitempty"`
+}
+
+// StorageScalingParameters configures operator-managed storage resizing.
+type StorageScalingParameters struct {
+	// EnableVolumeShrink permits decreasing PVC requests. The operator
+	// replaces and resynchronizes each volume one member at a time.
+	// +default=false
+	// +optional
+	EnableVolumeShrink bool `json:"enableVolumeShrink,omitempty"`
+
+	// MaxDiskUsagePercent caps how full a source volume may be before the
+	// operator rejects a shrink operation. Defaults to 80.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=99
+	// +optional
+	MaxDiskUsagePercent *int `json:"maxDiskUsagePercent,omitempty"`
 }
 
 // TLSMode controls which connections must use TLS.
