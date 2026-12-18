@@ -138,12 +138,16 @@ jobs:
       - name: Import Everest server image into k3d
         run: k3d image import -c "$K3D_CLUSTER_NAME" "$EVEREST_IMG"
 
+      - name: Build everestctl
+        working-directory: _openeverest
+        run: make build-cli-debug
+
       # -- Deploy OpenEverest platform ------------------------------------
       - name: Deploy Everest platform via everestctl
         working-directory: _openeverest
         timeout-minutes: 10
         run: |
-          go run -tags debug ./cmd/cli install -v \
+          ./bin/everestctl install -v \
             --disable-telemetry \
             --version=0.0.0 \
             --version-metadata-url=https://check-dev.percona.com \
