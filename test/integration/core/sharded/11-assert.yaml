@@ -69,7 +69,9 @@ spec:
       limits:
         cpu: 300m
         memory: 1G
-  enableVolumeExpansion: true
+  storageScaling:
+    enableVolumeScaling: true
+    (enableVolumeShrink == null): true
   imagePullPolicy: IfNotPresent
   multiCluster:
     enabled: false
