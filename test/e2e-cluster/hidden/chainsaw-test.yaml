@@ -100,3 +100,11 @@ spec:
               done
               echo "replica set members: $members"
               test "$members" = 3
+
+    - name: cleanup-cluster
+      try:
+        - script:
+            timeout: 10m
+            content: |
+              kubectl -n $NAMESPACE delete instance psmdb-hidden --wait=true --timeout=8m
+              kubectl -n $NAMESPACE delete psmdb psmdb-hidden --ignore-not-found --wait=true --timeout=8m
