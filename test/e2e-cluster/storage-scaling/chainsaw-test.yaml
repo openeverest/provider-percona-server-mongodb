@@ -30,8 +30,8 @@ spec:
             content: |
               set -e
               secret=everest-secrets-psmdb-storage-scaling
-              user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_USER}' | base64 -d)
-              pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_PASSWORD}' | base64 -d)
+              user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_USER}' | base64 -d)
+              pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 -d)
               kubectl -n $NAMESPACE exec psmdb-storage-scaling-rs0-0 -c mongod -- \
                 mongosh --quiet "mongodb://$user:$pass@localhost:27017/admin" \
                 --eval 'db.getSiblingDB("storage_e2e").documents.insertOne({_id: "before-shrink"})'
@@ -98,8 +98,8 @@ spec:
               test -z "$(comm -12 \"$original\" \"$current\")"
 
               secret=everest-secrets-psmdb-storage-scaling
-              user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_USER}' | base64 -d)
-              pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_PASSWORD}' | base64 -d)
+              user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_USER}' | base64 -d)
+              pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 -d)
               docs=$(kubectl -n $NAMESPACE exec psmdb-storage-scaling-rs0-0 -c mongod -- \
                 mongosh --quiet "mongodb://$user:$pass@localhost:27017/admin" \
                 --eval 'db.getSiblingDB("storage_e2e").documents.countDocuments({_id: "before-shrink"})')
