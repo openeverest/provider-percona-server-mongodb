@@ -104,3 +104,9 @@ spec:
                 mongosh --quiet "mongodb://$user:$pass@localhost:27017/admin" \
                 --eval 'db.getSiblingDB("storage_e2e").documents.countDocuments({_id: "before-shrink"})')
               test "$docs" = 1
+
+    - name: cleanup-cluster
+      try:
+        - script:
+            timeout: 10m
+            content: kubectl -n $NAMESPACE delete instance psmdb-storage-scaling --wait=true --timeout=8m
