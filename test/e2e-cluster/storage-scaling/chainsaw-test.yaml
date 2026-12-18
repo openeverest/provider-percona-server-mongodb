@@ -86,16 +86,16 @@ spec:
             timeout: 5m
             content: |
               set -e
-              original=$(mktemp)
-              current=$(mktemp)
-              kubectl -n $NAMESPACE get configmap storage-scaling-original-uids \
-                -o jsonpath='{.data.uids}' | sed '/^$/d' > "$original"
-              kubectl -n $NAMESPACE get pvc \
+              original=$(kubectl -n $NAMESPACE get configmap storage-scaling-original-uids \
+                -o jsonpath='{.data.uids}' | sed '/^$/d')
+              current=$(kubectl -n $NAMESPACE get pvc \
                 -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.uid}{"\n"}{end}' \
                 | awk '$1 ~ /^mongod-data-psmdb-storage-scaling-rs0-/ {print $2}' \
-                | sort > "$current"
-              test "$(wc -l < \"$current\")" -eq 3
-              test -z "$(comm -12 \"$original\" \"$current\")"
+                | sed '/^$/d')
+              test "$(printf '%s\n' \"$current\" | wc -l)" -eq 3
+              for uid in $original; do
+                ! printf '%s\n' \"$current\" | grep -q "^$uid$"
+              done
 
               secret=everest-secrets-psmdb-storage-scaling
               user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_USER}' | base64 -d)
