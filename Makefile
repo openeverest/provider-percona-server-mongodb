@@ -37,7 +37,7 @@ CHART_DIR ?= charts/provider-percona-server-mongodb
 K3D_CLUSTER_NAME ?= provider-psmdb-test
 
 # PSMDB operator version used for CRD installation in CI
-PSMDB_OPERATOR_VERSION ?= 1.23.1
+PSMDB_OPERATOR_VERSION ?= 1.24.0
 
 .PHONY: help
 help: ## Display this help.
