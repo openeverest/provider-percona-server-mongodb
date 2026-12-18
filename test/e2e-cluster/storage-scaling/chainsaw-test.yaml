@@ -109,4 +109,6 @@ spec:
       try:
         - script:
             timeout: 10m
-            content: kubectl -n $NAMESPACE delete instance psmdb-storage-scaling --wait=true --timeout=8m
+            content: |
+              kubectl -n $NAMESPACE delete instance psmdb-storage-scaling --wait=true --timeout=8m
+              kubectl -n $NAMESPACE delete psmdb psmdb-storage-scaling --ignore-not-found --wait=true --timeout=8m
