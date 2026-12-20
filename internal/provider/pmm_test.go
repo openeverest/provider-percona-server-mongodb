@@ -78,11 +78,91 @@ func TestApplyPMMBindings(t *testing.T) {
 			psmdbv1.EnvMongoDBDatabaseAdminPassword: []byte("pw"),
 			psmdbv1.PMMServerToken:                  []byte("secret-token"),
 		}, users.Data, "the operator reads the token from the users secret, whose other keys stay")
+		assert.Empty(t, users.OwnerReferences, "the operator's users secret is written into, not taken over")
 
 		reason, message, staged := c.MonitoringBindingResult(bindingTestInstance + "-pmm")
 		require.True(t, staged)
 		assert.Equal(t, monitoringv1alpha1.ReasonAgentTLSNotVerified, reason)
 		assert.Contains(t, message, "PMM_AGENT_SERVER_INSECURE_TLS=1")
+	})
+
+	t.Run("the users secret is created, controlled by the Instance, when none exists yet", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := bindingContext(t, pmmEntry,
+			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
+			pmmClass("percona/pmm-client:3.8.0"),
+			pmmToken(),
+		)
+
+		require.NoError(t, applyPMMBindings(c, &psmdbv1.PerconaServerMongoDB{}, metricsTestUsersSecret))
+
+		users := &corev1.Secret{}
+		require.NoError(t, c.Get(users, metricsTestUsersSecret))
+		assert.Equal(t, map[string][]byte{psmdbv1.PMMServerToken: []byte("secret-token")}, users.Data,
+			"the operator adds its user keys once it runs the cluster")
+		assert.True(t, metav1.IsControlledBy(users, c.Instance()))
+	})
+
+	t.Run("a users secret the Instance controls stays controlled by it", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := bindingContext(t, pmmEntry,
+			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
+			pmmClass("percona/pmm-client:3.8.0"),
+			pmmToken(),
+			&corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: metricsTestUsersSecret, Namespace: bindingTestNS,
+					OwnerReferences: []metav1.OwnerReference{{
+						APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Instance",
+						Name: bindingTestInstance, UID: "uid", Controller: new(true),
+					}},
+				},
+				Data: map[string][]byte{psmdbv1.EnvMongoDBDatabaseAdminPassword: []byte("pw")},
+			},
+		)
+
+		require.NoError(t, applyPMMBindings(c, &psmdbv1.PerconaServerMongoDB{}, metricsTestUsersSecret))
+
+		users := &corev1.Secret{}
+		require.NoError(t, c.Get(users, metricsTestUsersSecret))
+		assert.Equal(t, []byte("secret-token"), users.Data[psmdbv1.PMMServerToken])
+		assert.True(t, metav1.IsControlledBy(users, c.Instance()), "it is still deleted with the Instance")
+	})
+
+	t.Run("the token replaces the one in a users secret OpenEverest v1 left behind", func(t *testing.T) {
+		t.Parallel()
+
+		// The v1 to v2 migration deletes the DatabaseCluster that controlled
+		// the users secret and leaves the secret without an owner.
+		c, _ := bindingContext(t, pmmEntry,
+			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
+			pmmClass("percona/pmm-client:3.8.0"),
+			pmmToken(),
+			&corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: metricsTestUsersSecret, Namespace: bindingTestNS},
+				Data: map[string][]byte{
+					psmdbv1.EnvMongoDBDatabaseAdminPassword: []byte("pw"),
+					psmdbv1.PMMServerToken:                  []byte("v1-api-key"),
+				},
+			},
+		)
+		psmdb := &psmdbv1.PerconaServerMongoDB{}
+
+		require.NoError(t, applyPMMBindings(c, psmdb, metricsTestUsersSecret))
+
+		assert.True(t, psmdb.Spec.PMM.Enabled)
+		users := &corev1.Secret{}
+		require.NoError(t, c.Get(users, metricsTestUsersSecret))
+		assert.Equal(t, map[string][]byte{
+			psmdbv1.EnvMongoDBDatabaseAdminPassword: []byte("pw"),
+			psmdbv1.PMMServerToken:                  []byte("secret-token"),
+		}, users.Data)
+		assert.Empty(t, users.OwnerReferences)
 	})
 
 	t.Run("binding parameters override the size tier resources", func(t *testing.T) {
@@ -461,6 +541,9 @@ func TestApplyPMMBindings(t *testing.T) {
 
 		require.NoError(t, applyPMMBindings(detached, &psmdbv1.PerconaServerMongoDB{}, metricsTestUsersSecret))
 		assert.Equal(t, operatorKeys, usersData(), "only the token goes")
+		users := &corev1.Secret{}
+		require.NoError(t, c.Get(users, metricsTestUsersSecret))
+		assert.Empty(t, users.OwnerReferences, "removing the token does not take the secret over either")
 	})
 
 	t.Run("a cluster without PMM gets no users secret from it", func(t *testing.T) {
