@@ -240,6 +240,18 @@ func TestMonitoringIntegrations(t *testing.T) {
 		"the provider renders exactly the integrations its contract declares")
 }
 
+func TestGeneratedProviderPublishesNativeLogs(t *testing.T) {
+	t.Parallel()
+
+	logs := loadProviderSpec(t).Monitoring.ComponentTypes["mongod"].Logs
+	require.NotNil(t, logs)
+	assert.Equal(t, corev1alpha1.LogsSourceNative, logs.Source)
+	assert.Equal(t, []corev1alpha1.MonitoringLogType{
+		{Type: mongodbLogType},
+		{Type: auditLogType, Sensitive: true},
+	}, logs.Types)
+}
+
 func TestMetricsExporterRequired(t *testing.T) {
 	t.Parallel()
 
@@ -358,6 +370,13 @@ func TestMonitoringSources(t *testing.T) {
 	t.Parallel()
 
 	p := &PSMDBProvider{}
+	logComponents := func(s *corev1alpha1.MonitoringSources) []string {
+		out := make([]string, 0, len(s.Logs))
+		for _, stream := range s.Logs {
+			out = append(out, stream.Component)
+		}
+		return out
+	}
 	endpointComponents := func(s *corev1alpha1.MonitoringSources) []string {
 		out := make([]string, 0, len(s.Metrics))
 		for _, ep := range s.Metrics {
@@ -374,6 +393,7 @@ func TestMonitoringSources(t *testing.T) {
 		s, err := p.MonitoringSources(c)
 		require.NoError(t, err)
 		assert.Equal(t, []string{common.ComponentEngine, common.ComponentConfigServer, common.ComponentProxy}, endpointComponents(s))
+		assert.Equal(t, []string{common.ComponentEngine, common.ComponentConfigServer, common.ComponentProxy}, logComponents(s))
 		for _, ep := range s.Metrics {
 			assert.Equal(t, "mongodb", ep.Kind)
 			assert.Equal(t, intstr.FromString(metricsPortName), ep.Port)
@@ -383,6 +403,21 @@ func TestMonitoringSources(t *testing.T) {
 				controller.InstanceLabel:  bindingTestInstance,
 				controller.ComponentLabel: ep.Component,
 			}, ep.PodSelector, "each endpoint selects only its own component's pods")
+		}
+		for _, stream := range s.Logs {
+			assert.Equal(t, "mongodb", stream.Kind)
+			assert.Equal(t, []string{mongodbLogType}, stream.Types)
+			assert.Equal(t, corev1alpha1.LogFormatJSON, stream.Format)
+			assert.Empty(t, stream.MultilineStart)
+			assert.Equal(t, map[string]string{
+				controller.InstanceLabel:  bindingTestInstance,
+				controller.ComponentLabel: stream.Component,
+			}, stream.PodSelector)
+			wantContainer := "mongod"
+			if stream.Component == common.ComponentProxy {
+				wantContainer = "mongos"
+			}
+			assert.Equal(t, wantContainer, stream.Container)
 		}
 	})
 
@@ -442,15 +477,29 @@ func TestMonitoringSources(t *testing.T) {
 				s, err := p.MonitoringSources(c)
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, endpointComponents(s))
+				assert.Equal(t, tc.want, logComponents(s))
+				if slices.Contains(tc.want, common.ComponentHidden) {
+					assert.Equal(t, "mongod-hidden", s.Logs[len(s.Logs)-1].Container)
+				}
 			})
 		}
 	})
 
-	t.Run("nothing is published without the exporter, before a pod is ready or before the CR exists", func(t *testing.T) {
+	t.Run("metrics are absent without the exporter, while native logs remain published", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := bindingContext(t, nil, livePSMDB(psmdbv1.AppStateReady, true, false))
+
+		s, err := p.MonitoringSources(c)
+		require.NoError(t, err)
+		assert.Empty(t, s.Metrics)
+		assert.Equal(t, []string{common.ComponentEngine, common.ComponentConfigServer, common.ComponentProxy}, logComponents(s))
+	})
+
+	t.Run("nothing is published before a pod is ready or before the CR exists", func(t *testing.T) {
 		t.Parallel()
 
 		for name, objs := range map[string][]client.Object{
-			"no exporter":  {livePSMDB(psmdbv1.AppStateReady, true, false)},
 			"no ready pod": {livePSMDB(psmdbv1.AppStateInit, true, true)},
 			"no CR":        {},
 		} {
@@ -462,6 +511,7 @@ func TestMonitoringSources(t *testing.T) {
 				s, err := p.MonitoringSources(c)
 				require.NoError(t, err)
 				assert.Empty(t, s.Metrics)
+				assert.Empty(t, s.Logs)
 			})
 		}
 	})
@@ -516,6 +566,7 @@ func TestMonitoringSources(t *testing.T) {
 				s, err := p.MonitoringSources(c)
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, endpointComponents(s))
+				assert.Equal(t, tc.want, logComponents(s))
 			})
 		}
 	})

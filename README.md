@@ -74,7 +74,7 @@ provider itself is covered under [Installation](#installation).
 | Version upgrades | ✅ | of the deployed MongoDB version — change `spec.version`; see [Versions](#versions) |
 | Custom configuration | ✅ | `mongod` / `mongos` config via the component's `configuration` parameter |
 | Exposure | ✅ | `spec.components.<name>.service.serviceType`: `ClusterIP` (default), `LoadBalancer` or `NodePort`. `replicaSet` topology: only `engine` is exposed (there is no proxy in front of it). `sharded` topology: only `proxy` (`mongos`) is exposed — shards and config servers are never reachable directly, clients always go through `mongos`. `service.annotations` and, for `LoadBalancer`, `service.loadBalancerService.sourceRanges` are also supported, but only via the `Instance` spec directly — the UI only exposes `serviceType`, under **Advanced configuration** ([openeverest#1959](https://github.com/openeverest/openeverest/issues/1959), [openeverest#2398](https://github.com/openeverest/openeverest/issues/2398)) |
-| Monitoring | ✅ | PMM, and any metrics backend through mongodb_exporter, via `spec.monitoring.destinations` — see [Monitoring](#monitoring) |
+| Monitoring | ✅ | PMM, metrics through mongodb_exporter, and native MongoDB server logs via `spec.monitoring.destinations` — see [Monitoring](#monitoring) |
 | TLS | ✅ | on by default; generated, cert-manager or your own certificates — see [TLS](#tls) |
 | Pod scheduling | ✅ | affinity and topology spread per component — see [Pod scheduling](#pod-scheduling) |
 | Hidden members | ✅ | `replicaSet` topology: `spec.components.hidden` — see [Hidden members](#hidden-members) |
@@ -285,7 +285,9 @@ spec:
 
 The provider declares its monitoring contract in
 [definition/monitoring.yaml](definition/monitoring.yaml): the `pmm` integration, and a
-`mongodb_exporter` metrics endpoint on every `mongod` component.
+`mongodb_exporter` metrics endpoint plus native MongoDB log streams on every `mongod`
+component. Audit is declared as a sensitive log type because audit records can contain
+database identities, session details and operation parameters.
 
 - **PMM** (the `pmm` class, installed by the `monitoring-pmm` extension) is rendered by the
   provider into the operator's `spec.pmm`: the server from the destination's `parameters.url`, the
@@ -303,6 +305,9 @@ The provider declares its monitoring contract in
   publishes each component's endpoint in `status.monitoring.sources` once it has a ready
   pod, and the class's extension creates the scrape resources. Adding or removing the
   sidecar restarts the pods one at a time.
+- **Logs backends** can consume the JSON stdout and stderr of the `mongod` and `mongos`
+  containers without a sidecar. The provider publishes one `mongodb/server` stream per
+  serving `engine`, `configServer`, `proxy`, or `hidden` component.
 
 `kubectl get monitoringbindings` lists one binding per destination entry, and the
 instance's `MonitoringConfigured` condition reports whether every entry is configured.
@@ -499,8 +504,8 @@ spec:
   immutable); the provider keeps the current class. Turn them off and on again to change it.
 - **Configuration:** they run the engine's image and `mongod` configuration. Resources and
   storage fall back to the engine's field by field.
-- **Monitoring:** they carry the same metrics exporter, published as their own `hidden`
-  metrics endpoint.
+- **Monitoring:** they carry the same metrics exporter and native log stream, published
+  as their own `hidden` monitoring endpoints.
 - **Clients:** the connection details list only the data-bearing members.
 - **Backups:** Percona Backup for MongoDB takes backups from a hidden member when one is
   available (they get backup priority 2.0; the others the default 1.0, the primary included).

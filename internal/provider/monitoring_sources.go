@@ -20,6 +20,7 @@ import (
 
 	pmm "github.com/openeverest/monitoring-pmm/api"
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
+	psmdbnaming "github.com/percona/percona-server-mongodb-operator/pkg/naming"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
@@ -34,18 +35,24 @@ import (
 // contract and matched by the pmm MonitoringClass.
 const pmmIntegration = pmm.IntegrationName
 
+const (
+	mongodbLogType = "mongodb/server"
+	auditLogType   = "audit"
+)
+
 // MonitoringIntegrations implements controller.MonitoringIntegrationsProvider.
 func (p *PSMDBProvider) MonitoringIntegrations() []string {
 	return []string{pmmIntegration}
 }
 
 // MonitoringSources implements controller.MonitoringSourcesProvider. Every
-// mongod and mongos pod carries a mongodb_exporter sidecar while a bound class
-// requires metrics, so one endpoint per component is published: engine, hidden
-// members when the replica set has them, and for sharded clusters configServer
-// and proxy, each selected by the component labels labelPods sets, once that
-// component has a ready pod. While the monitor credential is published, the
-// serving mongod components also get a connection endpoint.
+// mongod and mongos pod writes JSON to stdout while it has no file log collector.
+// The native stream is published per serving component: engine, hidden members
+// when the replica set has them, and for sharded clusters configServer and proxy.
+// While a bound class requires metrics, each pod carries a mongodb_exporter
+// sidecar and the provider publishes one endpoint per component. While the
+// monitor credential is published, the serving mongod components also get a
+// connection endpoint.
 func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.MonitoringSources, error) {
 	psmdb, err := liveEngine(c)
 	if err != nil {
@@ -61,6 +68,19 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 	}
 
 	s := &corev1alpha1.MonitoringSources{}
+	for _, component := range components {
+		s.Logs = append(s.Logs, corev1alpha1.LogStream{
+			Component: component,
+			Kind:      "mongodb",
+			PodSelector: map[string]string{
+				controller.InstanceLabel:  c.Name(),
+				controller.ComponentLabel: component,
+			},
+			Container: logContainer(component),
+			Types:     []string{mongodbLogType},
+			Format:    corev1alpha1.LogFormatJSON,
+		})
+	}
 	published, err := monitorCredentialPublished(c)
 	if err != nil {
 		return nil, err
@@ -89,6 +109,17 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 		})
 	}
 	return s, nil
+}
+
+func logContainer(component string) string {
+	switch component {
+	case common.ComponentProxy:
+		return psmdbnaming.ContainerMongos
+	case common.ComponentHidden:
+		return psmdbnaming.ContainerHidden
+	default:
+		return psmdbnaming.ContainerMongod
+	}
 }
 
 // servingComponents returns the components the operator reports a ready pod

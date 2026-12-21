@@ -17,4 +17,10 @@ integrations:
 componentTypes:
   mongod:
     metrics: Exporter
+    logs:
+      source: Native
+      types:
+        - type: mongodb/server
+        - type: audit
+          sensitive: true
     connection: Supported

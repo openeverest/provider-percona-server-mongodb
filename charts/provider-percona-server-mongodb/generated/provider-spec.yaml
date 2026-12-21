@@ -204,6 +204,12 @@ spec:
     componentTypes:
       mongod:
         connection: Supported
+        logs:
+          source: Native
+          types:
+            - type: mongodb/server
+            - sensitive: true
+              type: audit
         metrics: Exporter
     integrations:
       pmm:
