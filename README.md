@@ -327,7 +327,8 @@ database identities, session details and operation parameters.
   details and operation parameters, monitoring destinations must explicitly accept the
   sensitive `audit` type (`acceptSensitiveLogTypes: [audit]`) to receive the stream.
   File, syslog, and malformed audit configurations are not advertised as container
-  log streams.
+  audit streams. Similarly, `systemLog.destination: file` removes the server type from
+  the container stream; console audit output can then be published on its own.
 
 `kubectl get monitoringbindings` lists one binding per destination entry, and the
 instance's `MonitoringConfigured` condition reports whether every entry is configured.
