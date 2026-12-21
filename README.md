@@ -307,7 +307,27 @@ database identities, session details and operation parameters.
   sidecar restarts the pods one at a time.
 - **Logs backends** can consume the JSON stdout and stderr of the `mongod` and `mongos`
   containers without a sidecar. The provider publishes one `mongodb/server` stream per
-  serving `engine`, `configServer`, `proxy`, or `hidden` component.
+  serving `engine`, `configServer`, `proxy`, or `hidden` component. To expose Percona
+  Server for MongoDB audit events through the same stream, set
+  `auditLog.destination: console` in that component's `configuration`:
+
+  ```yaml
+  spec:
+    components:
+      engine:
+        parameters:
+          configuration: |
+            auditLog:
+              destination: console
+              filter: '{ "atype": { "$in": ["authCheck", "authenticate"] } }'
+  ```
+
+  The provider then labels the component's mixed JSON stream with both
+  `mongodb/server` and `audit`. Because audit records can contain identities, session
+  details and operation parameters, monitoring destinations must explicitly accept the
+  sensitive `audit` type (`acceptSensitiveLogTypes: [audit]`) to receive the stream.
+  File, syslog, and malformed audit configurations are not advertised as container
+  log streams.
 
 `kubectl get monitoringbindings` lists one binding per destination entry, and the
 instance's `MonitoringConfigured` condition reports whether every entry is configured.

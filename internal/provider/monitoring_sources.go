@@ -17,12 +17,14 @@ package provider
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	pmm "github.com/openeverest/monitoring-pmm/api"
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
 	psmdbnaming "github.com/percona/percona-server-mongodb-operator/pkg/naming"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"sigs.k8s.io/yaml"
 
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -69,6 +71,10 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 
 	s := &corev1alpha1.MonitoringSources{}
 	for _, component := range components {
+		types := []string{mongodbLogType}
+		if componentAuditsToConsole(psmdb, component) {
+			types = append(types, auditLogType)
+		}
 		s.Logs = append(s.Logs, corev1alpha1.LogStream{
 			Component: component,
 			Kind:      "mongodb",
@@ -77,7 +83,7 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 				controller.ComponentLabel: component,
 			},
 			Container: logContainer(component),
-			Types:     []string{mongodbLogType},
+			Types:     types,
 			Format:    corev1alpha1.LogFormatJSON,
 		})
 	}
@@ -120,6 +126,41 @@ func logContainer(component string) string {
 	default:
 		return psmdbnaming.ContainerMongod
 	}
+}
+
+// componentAuditsToConsole reports whether any selected pod in a component
+// writes MongoDB audit records into its mixed container stdout/stderr stream.
+func componentAuditsToConsole(psmdb *psmdbv1.PerconaServerMongoDB, component string) bool {
+	switch component {
+	case common.ComponentEngine:
+		return slices.ContainsFunc(psmdb.Spec.Replsets, func(rs *psmdbv1.ReplsetSpec) bool {
+			return auditLogsOnConsole(rs.Configuration)
+		})
+	case common.ComponentHidden:
+		return slices.ContainsFunc(psmdb.Spec.Replsets, func(rs *psmdbv1.ReplsetSpec) bool {
+			return rs.Hidden.Enabled && auditLogsOnConsole(rs.Hidden.Configuration)
+		})
+	case common.ComponentConfigServer:
+		return psmdb.Spec.Sharding.ConfigsvrReplSet != nil &&
+			auditLogsOnConsole(psmdb.Spec.Sharding.ConfigsvrReplSet.Configuration)
+	case common.ComponentProxy:
+		return psmdb.Spec.Sharding.Mongos != nil &&
+			auditLogsOnConsole(psmdb.Spec.Sharding.Mongos.Configuration)
+	default:
+		return false
+	}
+}
+
+func auditLogsOnConsole(configuration psmdbv1.MongoConfiguration) bool {
+	var parsed struct {
+		AuditLog struct {
+			Destination string `json:"destination"`
+		} `json:"auditLog"`
+	}
+	if err := yaml.Unmarshal([]byte(configuration), &parsed); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(parsed.AuditLog.Destination), "console")
 }
 
 // servingComponents returns the components the operator reports a ready pod

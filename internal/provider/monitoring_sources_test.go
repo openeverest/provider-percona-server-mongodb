@@ -431,12 +431,32 @@ func TestMonitoringSources(t *testing.T) {
 		assert.Equal(t, []string{common.ComponentEngine}, endpointComponents(s))
 	})
 
+	t.Run("console audit configuration marks only that component's mixed stream sensitive", func(t *testing.T) {
+		t.Parallel()
+
+		psmdb := livePSMDB(psmdbv1.AppStateReady, true, false)
+		psmdb.Spec.Replsets[0].Configuration = "auditLog:\n  destination: console\n"
+		psmdb.Spec.Sharding.ConfigsvrReplSet.Configuration = "auditLog:\n  destination: file\n  path: /data/db/audit.json\n"
+		c, _ := bindingContext(t, nil, psmdb)
+
+		s, err := p.MonitoringSources(c)
+		require.NoError(t, err)
+		require.Len(t, s.Logs, 3)
+		assert.Equal(t, []string{mongodbLogType, auditLogType}, s.Logs[0].Types)
+		assert.Equal(t, []string{mongodbLogType}, s.Logs[1].Types)
+		assert.Equal(t, []string{mongodbLogType}, s.Logs[2].Types)
+	})
+
 	t.Run("hidden members get their own endpoint once one of them is ready", func(t *testing.T) {
 		t.Parallel()
 
 		withHidden := func() *psmdbv1.PerconaServerMongoDB {
 			psmdb := livePSMDB(psmdbv1.AppStateReady, false, true)
-			psmdb.Spec.Replsets[0].Hidden = psmdbv1.HiddenSpec{Enabled: true, Size: 2}
+			psmdb.Spec.Replsets[0].Hidden = psmdbv1.HiddenSpec{
+				Enabled:       true,
+				Size:          2,
+				Configuration: "auditLog:\n  destination: console\n",
+			}
 			return psmdb
 		}
 		hiddenPod := func(ready corev1.ConditionStatus) *corev1.Pod {
@@ -480,9 +500,11 @@ func TestMonitoringSources(t *testing.T) {
 				assert.Equal(t, tc.want, logComponents(s))
 				if slices.Contains(tc.want, common.ComponentHidden) {
 					assert.Equal(t, "mongod-hidden", s.Logs[len(s.Logs)-1].Container)
+					assert.Equal(t, []string{mongodbLogType, auditLogType}, s.Logs[len(s.Logs)-1].Types)
 				}
 			})
 		}
+
 	})
 
 	t.Run("metrics are absent without the exporter, while native logs remain published", func(t *testing.T) {
@@ -514,6 +536,7 @@ func TestMonitoringSources(t *testing.T) {
 				assert.Empty(t, s.Logs)
 			})
 		}
+
 	})
 
 	t.Run("an API error reading the engine CR is returned, not published as no endpoints", func(t *testing.T) {
@@ -569,5 +592,29 @@ func TestMonitoringSources(t *testing.T) {
 				assert.Equal(t, tc.want, logComponents(s))
 			})
 		}
+
 	})
+}
+
+func TestAuditLogsOnConsole(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name          string
+		configuration psmdbv1.MongoConfiguration
+		want          bool
+	}{
+		{name: "console", configuration: "auditLog:\n  destination: console\n", want: true},
+		{name: "case and whitespace", configuration: "auditLog:\n  destination: ' CONSOLE '\n", want: true},
+		{name: "file", configuration: "auditLog:\n  destination: file\n  path: /data/db/audit.json\n"},
+		{name: "syslog", configuration: "auditLog:\n  destination: syslog\n"},
+		{name: "absent", configuration: "systemLog:\n  verbosity: 1\n"},
+		{name: "malformed", configuration: "auditLog: ["},
+		{name: "wrong shape", configuration: "auditLog: console\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, auditLogsOnConsole(tt.configuration))
+		})
+	}
 }
