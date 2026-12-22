@@ -95,8 +95,17 @@ jobs:
             "$REGISTRY" \
             --username "${{ github.actor }}" \
             --password-stdin
-          helm push release-artifacts/provider-percona-server-mongodb-*.tgz \
-            "oci://${REGISTRY}/${{ github.repository_owner }}/charts"
+          for attempt in 1 2 3; do
+            if helm push release-artifacts/provider-percona-server-mongodb-*.tgz \
+              "oci://${REGISTRY}/${{ github.repository_owner }}/charts"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "GHCR did not expose the uploaded manifest yet; retrying the same chart."
+              sleep 10
+            fi
+          done
+          exit 1
 
       - name: Generate install notes
         run: |
