@@ -13,6 +13,12 @@ spec:
     proxy:
       service:
         serviceType: ClusterIP
+        annotations:
+          test-annotation: "proxy-cluster-ip"
+        loadBalancerService:
+          sourceRanges:
+            - "10.0.0.0/8"
+            - "192.168.1.100"
 status:
   phase: Provisioned
 ---
@@ -35,6 +41,9 @@ spec:
     mongos:
       expose:
         type: ClusterIP
+        annotations:
+          test-annotation: "proxy-cluster-ip"
+        (loadBalancerSourceRanges == null): true
     # Verify config server is NOT exposed
     configsvrReplSet:
       expose:

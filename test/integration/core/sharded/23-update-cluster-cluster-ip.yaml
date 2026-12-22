@@ -13,3 +13,9 @@ spec:
     proxy:
       service:
         serviceType: ClusterIP
+        annotations:
+          test-annotation: "proxy-cluster-ip"
+        loadBalancerService:
+          sourceRanges:
+            - "10.0.0.0/8"
+            - "192.168.1.100"

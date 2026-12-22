@@ -375,9 +375,48 @@ ui:
                 value: "LoadBalancer"
               - label: "NodePort"
                 value: "NodePort"
-            # TODO: Support Service annotation and LoadBalancer source ranges configuration
-            # https://github.com/openeverest/openeverest/issues/1959
-            # https://github.com/openeverest/openeverest/issues/2398
+        engineServiceAnnotations:
+          uiType: map
+          path: spec.components.engine.service.annotations
+          fieldParams:
+            label: "Service annotations"
+            addButtonLabel: "Add annotation"
+            helperText: "Annotations added to the replica set Service, such as cloud load balancer settings (e.g. service.beta.kubernetes.io/aws-load-balancer-type)."
+          itemTemplate:
+            uiType: group
+            groupType: line
+            components:
+              key:
+                uiType: text
+                path: key
+                fieldParams:
+                  label: Key
+                  placeholder: service.beta.kubernetes.io/aws-load-balancer-type
+                validation:
+                  required: true
+                  max: 253
+              value:
+                uiType: text
+                path: value
+                fieldParams:
+                  label: Value
+                validation:
+                  required: true
+        engineSourceRanges:
+          uiType: list
+          path: spec.components.engine.service.loadBalancerService.sourceRanges
+          fieldParams:
+            label: "Load balancer source ranges"
+            addButtonLabel: "Add range"
+            helperText: "Only applies when External access is LoadBalancer. Ignored for ClusterIP and NodePort. Specify allowed source IP ranges in CIDR notation; leave empty to allow any source."
+          itemTemplate:
+            uiType: text
+            fieldParams:
+              placeholder: 10.0.0.0/8
+            validation:
+              regex:
+                pattern: '^[0-9a-fA-F:.]+/[0-9]{1,3}$'
+                message: "Use CIDR notation, e.g. 10.0.0.0/8 or ::/0"
         configuration:
           uiType: text
           path: spec.components.engine.parameters.configuration
@@ -528,6 +567,8 @@ ui:
             helperText: "PBM's restore.downloadChunkMb setting. Chunk size PBM downloads at a time when restoring this database. Leave empty for the PBM default."
       componentsOrder:
         - externalAccess
+        - engineServiceAnnotations
+        - engineSourceRanges
         - configuration
         - storageShrink
         - podSchedulingPolicy
