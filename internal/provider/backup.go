@@ -1076,6 +1076,10 @@ func buildExternalBackupSource(
 		Destination: "s3://" + bs.Spec.Location.ObjectStore.Bucket + "/" + key,
 		StorageName: sourceBackup.Spec.StorageRef.Name,
 	}
+	// PSMDB defaults to a logical restore when the source type is omitted.
+	if meta := external.SourceMetadata; meta != nil {
+		source.Type = defs.BackupType(meta.BackupType)
+	}
 	if spec.Type == psmdbv1.BackupStorageMinio {
 		source.Minio = &spec.Minio
 	} else {
