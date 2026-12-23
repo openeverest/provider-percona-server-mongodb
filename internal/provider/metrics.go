@@ -92,6 +92,18 @@ func configureMetricsExporter(c *controller.Context, psmdb *psmdbv1.PerconaServe
 		return fmt.Errorf("provider spec has no image for component type %q", metricsExporterComponentType)
 	}
 
+	// image floats with the provider's own version catalog rather than an
+	// Instance field the owner controls, so a provider upgrade that bumps it
+	// must go through maintenance approval instead of rolling the pods on
+	// its own (see gatedSidecarImage). live is empty for a cluster that
+	// doesn't exist yet or doesn't run the exporter yet, so a cluster newly
+	// adding it applies directly: there is nothing running to disrupt.
+	live, err := liveEngine(c)
+	if err != nil {
+		return err
+	}
+	image = gatedSidecarImage(c, clusterRestartSeverity(live), "mongodb_exporter", existingMetricsExporterImage(live), image)
+
 	useTLS := psmdb.Spec.TLS == nil || psmdb.Spec.TLS.Mode != psmdbv1.TLSModeDisabled
 	sidecar := func(port int32, collectors []string) corev1.Container {
 		return metricsExporterSidecar(image, usersSecretName, port, useTLS, collectors)
@@ -112,6 +124,36 @@ func configureMetricsExporter(c *controller.Context, psmdb *psmdbv1.PerconaServe
 	mongos.Sidecars = append(mongos.Sidecars, sidecar(mongos.GetPort(), mongosExporterCollectors))
 
 	return nil
+}
+
+// existingMetricsExporterImage returns the image of the mongodb_exporter
+// sidecar on the live cluster, "" when the cluster or the sidecar doesn't
+// exist yet. Every replica set, the config server and mongos are all given
+// the same desired image together (see configureMetricsExporter), so the
+// first one found carrying the sidecar is representative of them all.
+func existingMetricsExporterImage(live *psmdbv1.PerconaServerMongoDB) string {
+	if live == nil {
+		return ""
+	}
+	for _, rs := range live.Spec.Replsets {
+		if rs == nil {
+			continue
+		}
+		if image := existingContainerImage(rs.Sidecars, metricsExporterContainerName); image != "" {
+			return image
+		}
+	}
+	if cfg := live.Spec.Sharding.ConfigsvrReplSet; cfg != nil {
+		if image := existingContainerImage(cfg.Sidecars, metricsExporterContainerName); image != "" {
+			return image
+		}
+	}
+	if mongos := live.Spec.Sharding.Mongos; mongos != nil {
+		if image := existingContainerImage(mongos.Sidecars, metricsExporterContainerName); image != "" {
+			return image
+		}
+	}
+	return ""
 }
 
 // metricsExporterSidecar builds a mongodb_exporter container that scrapes the

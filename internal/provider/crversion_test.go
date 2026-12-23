@@ -67,7 +67,12 @@ func crVersionContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec, o
 func existingPSMDB(crVersion string) *psmdbv1.PerconaServerMongoDB {
 	return &psmdbv1.PerconaServerMongoDB{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"},
-		Spec:       psmdbv1.PerconaServerMongoDBSpec{CRVersion: crVersion},
+		Spec: psmdbv1.PerconaServerMongoDBSpec{
+			CRVersion: crVersion,
+			// HA by default so tests that don't care about severity
+			// classification get MaintenanceRollingRestart.
+			Replsets: []*psmdbv1.ReplsetSpec{{Name: "rs0", Size: 3}},
+		},
 	}
 }
 
@@ -172,5 +177,20 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.NoError(t, err, "a discovery failure must not stop unrelated spec management")
 		assert.Equal(t, "1.21.0", got)
 		assert.Empty(t, c.GetPendingMaintenance())
+	})
+
+	t.Run("single-member replica set is classified as downtime, not a rolling restart", func(t *testing.T) {
+		single := existingPSMDB("1.21.0")
+		single.Spec.Replsets[0].Size = 1
+		c := crVersionContext(t, nil, single)
+
+		got, err := convergedCRVersion(c)
+
+		require.NoError(t, err)
+		assert.Equal(t, "1.21.0", got, "the bump must not happen without approval")
+		pending := c.GetPendingMaintenance()
+		require.Len(t, pending, 1)
+		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
+			"a single-member replica set has no failover target: the bump IS an outage")
 	})
 }
