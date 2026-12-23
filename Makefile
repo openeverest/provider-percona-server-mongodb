@@ -137,6 +137,10 @@ test-integration-core-admission: ## Run admission webhook integration tests.
 test-integration-core-maintenance: ## Run maintenance (crVersion convergence) integration tests.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/core/maintenance
 
+.PHONY: test-integration-core-maintenance-sidecar
+test-integration-core-maintenance-sidecar: ## Run maintenance (exporter sidecar image) integration tests.
+	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/core/maintenance-sidecar
+
 .PHONY: test-integration-monitoring-bindings
 test-integration-monitoring-bindings: ## Run MonitoringBinding (spec.monitoring.destinations) integration tests.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/monitoring/bindings

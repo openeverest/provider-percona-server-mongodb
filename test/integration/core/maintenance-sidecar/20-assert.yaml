@@ -1,0 +1,31 @@
+# The exporter image lags the catalog (as after a provider upgrade): the live
+# image is kept and the update is held as a pending action. Every replica set
+# has three members, so it is a rolling restart, not downtime. The database
+# stays Ready.
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: psmdb-maint-sidecar
+spec:
+  replsets:
+    - name: rs0
+      sidecars:
+        - name: mongodb-exporter
+          image: percona/mongodb_exporter:0.50.0
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: psmdb-maint-sidecar
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'].status | [0]): "True"
+  (length(pendingMaintenance)): 1
+  pendingMaintenance:
+    - description: update the mongodb_exporter image to percona/mongodb_exporter:0.53.0
+      severity: RollingRestart
+  (pendingMaintenance[0].approvalToken != ''): true
+  (conditions[?type == 'MaintenancePending'])[0]:
+    status: "True"
+    reason: AwaitingApproval
+
