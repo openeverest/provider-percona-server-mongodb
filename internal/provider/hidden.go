@@ -90,7 +90,7 @@ func configureHidden(c *controller.Context, rs *psmdbv1.ReplsetSpec) error {
 			PodDisruptionBudget: &psmdbv1.PodDisruptionBudgetSpec{
 				MaxUnavailable: &maxUnavailable,
 			},
-			Resources: mongodResources(hiddenResources(engineResources(engine), hidden.Resources)),
+			Resources: mongodResources(hiddenResources(engine.Resources, hidden.Resources)),
 		},
 	}
 

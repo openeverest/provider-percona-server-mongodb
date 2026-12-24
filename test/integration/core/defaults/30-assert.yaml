@@ -1,7 +1,6 @@
-# The GA values of spec 015, section 4.13: 2 shards of 3 members of 1 CPU /
-# 4Gi with 25Gi of storage, 3 config servers of 1 CPU / 2Gi with 25Gi, and 3
-# mongos of 1 CPU / 2Gi exposed as ClusterIP, each one pod per node
-# preferred.
+# The shape defaults of spec 015: 2 shards of 3 members, 3 config servers
+# and 3 mongos exposed as ClusterIP, each one pod per node preferred, with
+# the storage sizes the Instance sets and no requests or limits.
 apiVersion: psmdb.percona.com/v1
 kind: PerconaServerMongoDB
 metadata:
@@ -11,16 +10,13 @@ spec:
   replsets:
   - name: rs0
     size: 3
-    resources:
-      limits:
-        cpu: "1"
-        memory: 4Gi
-      (requests == null): true
+    (resources.limits == null): true
+    (resources.requests == null): true
     volumeSpec:
       persistentVolumeClaim:
         resources:
           requests:
-            storage: 25Gi
+            storage: 30Gi
     expose:
       enabled: false
     affinity:
@@ -36,16 +32,13 @@ spec:
                     app.kubernetes.io/instance: test-psmdb-minimal-sh
   - name: rs1
     size: 3
-    resources:
-      limits:
-        cpu: "1"
-        memory: 4Gi
-      (requests == null): true
+    (resources.limits == null): true
+    (resources.requests == null): true
     volumeSpec:
       persistentVolumeClaim:
         resources:
           requests:
-            storage: 25Gi
+            storage: 30Gi
     expose:
       enabled: false
     affinity:
@@ -63,16 +56,13 @@ spec:
     enabled: true
     configsvrReplSet:
       size: 3
-      resources:
-        limits:
-          cpu: "1"
-          memory: 2Gi
-        (requests == null): true
+      (resources.limits == null): true
+      (resources.requests == null): true
       volumeSpec:
         persistentVolumeClaim:
           resources:
             requests:
-              storage: 25Gi
+              storage: 30Gi
       affinity:
         (antiAffinityTopologyKey == null): true
         advanced:
@@ -86,11 +76,8 @@ spec:
                       app.kubernetes.io/instance: test-psmdb-minimal-sh
     mongos:
       size: 3
-      resources:
-        limits:
-          cpu: "1"
-          memory: 2Gi
-        (requests == null): true
+      (resources.limits == null): true
+      (resources.requests == null): true
       expose:
         type: ClusterIP
       affinity:

@@ -148,8 +148,14 @@ func StatusPSMDB(c *controller.Context) (controller.Status, error) {
 		return controller.Status{}, fmt.Errorf("compare storage with the volumes: %w", err)
 	}
 	for _, hold := range holds {
+		if hold.reason == reasonStorageSizeRequired {
+			// The cluster runs as it did, so it is not stalled at once,
+			// but only a person can write the size.
+			status = status.WithProblem(hold.reason, hold.message)
+			continue
+		}
 		// Only a person can resolve it: the size asked for can't be given.
-		status = status.WithTerminalProblem(reasonStorageResizeRejected, hold.message)
+		status = status.WithTerminalProblem(hold.reason, hold.message)
 	}
 
 	// The connection details are reported as soon as clients can connect,

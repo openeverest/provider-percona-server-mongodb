@@ -35,6 +35,10 @@ import (
 // volumes can't take the size it asks for.
 const reasonStorageResizeRejected = "StorageResizeRejected"
 
+// reasonStorageSizeRequired is the status word of a legacy Instance whose
+// storage sets no size (see legacyStorageSize).
+const reasonStorageSizeRequired = "StorageSizeRequired"
+
 // dataClaimPrefix starts the name of the PVCs holding mongod's data, as
 // opposed to its logs.
 const dataClaimPrefix = "mongod-data-"
@@ -45,8 +49,8 @@ const dataClaimPrefix = "mongod-data-"
 // object and Sync would apply it again, forever.
 type storageHold struct {
 	component string
-	requested resource.Quantity
 	held      resource.Quantity
+	reason    string
 	message   string
 }
 
@@ -56,10 +60,12 @@ type storageHold struct {
 //   - a larger size, on a StorageClass that can't expand volumes;
 //   - a smaller size, while volume shrink is off.
 //
-// The volumes are what counts, not the stored Instance: an unset size may
-// hold an earlier release's fallback. live is the running cluster; hidden
-// members it doesn't run hold no volume that matters, since turning them on
-// deletes the old volumes first.
+//   - no size at all, on a legacy Instance: its volumes keep the size they
+//     hold, whatever an earlier release gave them, so nothing is resized on
+//     upgrade.
+//
+// live is the running cluster; hidden members it doesn't run hold no volume
+// that matters, since turning them on deletes the old volumes first.
 func holdStorage(c *controller.Context, live *psmdbv1.PerconaServerMongoDB) ([]storageHold, error) {
 	scaling, err := instanceStorageScalingSpec(c.Instance())
 	if err != nil {
@@ -79,7 +85,7 @@ func holdStorage(c *controller.Context, live *psmdbv1.PerconaServerMongoDB) ([]s
 		if !ok {
 			continue
 		}
-		hold, err := holdComponentStorage(c, name, operatorComponent, scaling.EnableVolumeShrink)
+		hold, err := holdComponentStorage(c, live, name, operatorComponent, scaling.EnableVolumeShrink)
 		if err != nil {
 			return nil, err
 		}
@@ -100,7 +106,12 @@ func hiddenRunning(live *psmdbv1.PerconaServerMongoDB) bool {
 	return false
 }
 
-func holdComponentStorage(c *controller.Context, name, operatorComponent string, shrinkEnabled bool) (*storageHold, error) {
+func holdComponentStorage(
+	c *controller.Context,
+	live *psmdbv1.PerconaServerMongoDB,
+	name, operatorComponent string,
+	shrinkEnabled bool,
+) (*storageHold, error) {
 	pvcs := &corev1.PersistentVolumeClaimList{}
 	if err := c.List(pvcs, client.MatchingLabels{
 		naming.LabelKubernetesInstance:  c.Name(),
@@ -125,11 +136,16 @@ func holdComponentStorage(c *controller.Context, name, operatorComponent string,
 			storageClass = pvc.Spec.StorageClassName
 		}
 	}
-	if held.IsZero() {
+	requested, sized := dataVolumeSize(c.Instance().Spec.Components, name)
+	switch {
+	case !sized && name == common.ComponentConfigServer:
+		return legacyHold(live, name, held), nil
+	case !sized, held.IsZero():
+		// Validate requires the engine's size, which hidden members
+		// take when they set none.
 		return nil, nil
 	}
 
-	requested := dataVolumeSize(c.Instance().Spec.Components, name)
 	sizePath := componentsPath.Key(name).Child("storage", "size")
 	switch requested.Cmp(held) {
 	case 0:
@@ -140,8 +156,8 @@ func holdComponentStorage(c *controller.Context, name, operatorComponent string,
 		}
 		return &storageHold{
 			component: name,
-			requested: requested,
 			held:      held,
+			reason:    reasonStorageResizeRejected,
 			message: fmt.Sprintf("spec.components[%s] asks for %s of storage, but its volumes hold %s and "+
 				"spec.parameters.storageScaling.enableVolumeShrink is off; set %s to %s, or enable volume shrink",
 				name, requested.String(), held.String(), sizePath, held.String()),
@@ -154,12 +170,60 @@ func holdComponentStorage(c *controller.Context, name, operatorComponent string,
 	}
 	return &storageHold{
 		component: name,
-		requested: requested,
 		held:      held,
+		reason:    reasonStorageResizeRejected,
 		message: fmt.Sprintf("spec.components[%s] asks for %s of storage, but its volumes hold %s and "+
 			"StorageClass %s can't expand volumes; set %s to %s, or move to a StorageClass that allows volume expansion",
 			name, requested.String(), held.String(), *storageClass, sizePath, held.String()),
 	}, nil
+}
+
+// legacyHold keeps the volumes of a component whose storage sets no size at
+// the size they hold: the largest volume, else the size the running cluster
+// asks for, else legacyStorageSize.
+//
+// LEGACY (spec 015, E6; see legacyStorageSize). Only the config servers of a
+// sharded Instance written before v2.0.0 can lack a size: Validate has
+// required the engine's since v0.2.0, and hidden members take the engine's.
+func legacyHold(live *psmdbv1.PerconaServerMongoDB, name string, held resource.Quantity) *storageHold {
+	if held.IsZero() {
+		held = liveDataVolumeSize(live, name)
+	}
+	if held.IsZero() {
+		held = legacyStorageSize.DeepCopy()
+	}
+	path := componentsPath.Key(name).Child("storage", "size")
+	return &storageHold{
+		component: name,
+		held:      held,
+		reason:    reasonStorageSizeRequired,
+		message: fmt.Sprintf("%s is required from OpenEverest v2.0.0, which picks no size for you; "+
+			"the volumes keep the %s they hold until you set %s to %s",
+			path, held.String(), path, held.String()),
+	}
+}
+
+// liveDataVolumeSize is the data volume size the running cluster asks for
+// on the named component's members, zero when there is none.
+func liveDataVolumeSize(live *psmdbv1.PerconaServerMongoDB, name string) resource.Quantity {
+	if live == nil {
+		return resource.Quantity{}
+	}
+	var volume *psmdbv1.VolumeSpec
+	switch name {
+	case common.ComponentConfigServer:
+		if cfg := live.Spec.Sharding.ConfigsvrReplSet; cfg != nil {
+			volume = cfg.VolumeSpec
+		}
+	case common.ComponentEngine:
+		if len(live.Spec.Replsets) > 0 && live.Spec.Replsets[0] != nil {
+			volume = live.Spec.Replsets[0].VolumeSpec
+		}
+	}
+	if volume == nil || volume.PersistentVolumeClaim.PersistentVolumeClaimSpec == nil {
+		return resource.Quantity{}
+	}
+	return volume.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage]
 }
 
 // storageClassExpands reports whether the named StorageClass allows volume

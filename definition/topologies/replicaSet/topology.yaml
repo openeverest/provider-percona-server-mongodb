@@ -5,33 +5,36 @@
 # Reference a Go type from definition/types/ via parametersSchema if the
 # topology has parameters.
 #
-# Defaults (spec 015, sections 4.1 and 4.9). Each component's defaults:
-# block carries the value the provider falls back to when the field is
-# unset; the provider-sdk compiles these blocks into schema defaults in a
-# later release. The sizes follow what a v1 user got from the wizard's
-# pre-selected "small" size, as limits only (Kubernetes copies a missing
-# request from its limit). They are frozen from the provider's first
-# release built for v2.0.0: changing one silently resizes every running
-# cluster that relies on it. The uiSchema defaultValues below carry the
-# same values, and TestDefaultSourcesAgree checks all three agree.
+# Defaults (spec 015). A component's defaults: block carries what the
+# provider falls back to when the field is unset; the provider-sdk compiles
+# these blocks into schema defaults in a later release. Only shape and
+# placement are defaulted, plus the backup agent's documented sidecar
+# limits. Capacity that depends on the workload never is:
+#   - storage.size is required for the engine;
+#   - resources left unset, or {}, ask for no requests and no limits.
+#     Set, they must carry limits.memory, and no request may exceed its
+#     limit.
+# The capacity defaultValues in the UI form below only pre-fill it. They
+# equal the chart's default ClusterInstancePreset for this topology, the one
+# labelled openeverest.io/default-preset, which is v1's "small" size.
+# TestDefaultSourcesAgree checks the form against that preset, and the
+# defaults: blocks and the form's shape values against what Sync does.
 #
-# Each core-typed group of each component is in one of two classes:
+# Each core-typed group of each component is in one of these classes:
 #   - defaultable: absent gets the default; set, the value replaces it
-#     whole. resources and schedulingPolicy are atomic, so {} asks for no
-#     limits and places the pods anywhere. storage is defaulted leaf by
-#     leaf, so {} gets the default size.
-#   - follows absence: {} means exactly the same as absent. The group never
-#     gets a default, in the UI form either.
+#     whole, so {} asks for no limits or places the pods anywhere;
+#   - no limits: absent and {} both ask for no requests and no limits;
+#   - required: the Instance must set it;
+#   - follows the engine: unset leaves take the engine's, so {} means the
+#     same as absent. The group never gets a default, in the UI form either.
 #
-#   component    resources        storage          schedulingPolicy
-#   engine       defaultable      defaultable      defaultable
-#   hidden       follows absence  follows absence  defaultable
-#   backupAgent  defaultable      -                -
+#   component    resources           storage.size        schedulingPolicy
+#   engine       no limits           required            defaultable
+#   hidden       follows the engine  follows the engine  defaultable
+#   backupAgent  defaultable         -                   -
 #
-# hidden follows the engine: unset resources and storage, leaf by leaf,
-# take the engine's. The hidden replicas defaultValue (2) is a wizard-only
-# convenience for when the toggle is switched on: absent, hidden members
-# are off.
+# The hidden replicas defaultValue (2) is a wizard-only convenience for when
+# the toggle is switched on: absent, hidden members are off.
 #
 # The default schedulingPolicy is v1's default pod scheduling policy: it
 # prefers one pod per node, so a minimal Instance still schedules on a
@@ -43,12 +46,6 @@ config:
     engine:
       defaults:
         replicas: 3
-        resources:
-          limits:
-            cpu: "1"
-            memory: 4Gi
-        storage:
-          size: 25Gi
         schedulingPolicy:
           affinity:
             podAntiAffinity:

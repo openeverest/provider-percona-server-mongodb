@@ -82,7 +82,7 @@ func (p *PSMDBProvider) Validate(in controller.ValidationInput) controller.Valid
 	errs = append(errs, validateHidden(instance.Spec.Components)...)
 	errs = append(errs, validateStorageTransition(instance, in.Old)...)
 	if instance.GetTopologyType() == "sharded" {
-		errs = append(errs, validateShardedTopology(instance.Spec.Components)...)
+		errs = append(errs, validateShardedTopology(instance, in.Old)...)
 	}
 	errs = append(errs, validateTLS(instance)...)
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
@@ -118,10 +118,10 @@ func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 			if name == common.ComponentHidden && (oldComponent.Replicas == nil || *oldComponent.Replicas <= 0) {
 				continue
 			}
-			// Compare the size the members get, so that unsetting a size
-			// larger than the fallback counts as a shrink too.
-			updatedSize := dataVolumeSize(in.Spec.Components, name)
-			if updatedSize.Cmp(oldComponent.Storage.Size) >= 0 {
+			// Compare the size the members get: hidden members that set
+			// none get the engine's. A size removed is reported as required.
+			updatedSize, ok := dataVolumeSize(in.Spec.Components, name)
+			if !ok || updatedSize.Cmp(oldComponent.Storage.Size) >= 0 {
 				continue
 			}
 
@@ -136,17 +136,39 @@ func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 }
 
 // dataVolumeSize is the size of the data volume of the named component's
-// members: the size its storage sets, the engine's for hidden members that
-// set none, and defaultStorageSize otherwise.
-func dataVolumeSize(components map[string]corev1alpha1.ComponentSpec, name string) resource.Quantity {
+// members: the size its storage sets, or the engine's for hidden members
+// that set none. ok is false when there is none, which only a legacy
+// Instance can have (see legacyStorageSize).
+func dataVolumeSize(components map[string]corev1alpha1.ComponentSpec, name string) (size resource.Quantity, ok bool) {
 	storage := components[name].Storage
 	if name == common.ComponentHidden {
 		storage = hiddenStorage(components[common.ComponentEngine].Storage, storage)
 	}
-	if storage == nil || storage.Size.IsZero() {
-		return defaultStorageSize
+	if !hasSize(storage) {
+		return resource.Quantity{}, false
 	}
-	return storage.Size
+	return storage.Size, true
+}
+
+// storageSizeRequired explains the error of a data-bearing component whose
+// storage sets no size.
+const storageSizeRequired = "the size of each member's data volume, for example 25Gi; " +
+	"OpenEverest picks no size for you"
+
+// legacySizelessStorage reports whether the named component of a stored
+// Instance may go on without a storage size, which earlier releases
+// accepted.
+//
+// LEGACY (spec 015, E6; see legacyStorageSize): on an update, it may when the
+// stored Instance had no size either; otherwise, when Sync has already run on
+// the Instance, which records status.version. A new Instance has no status,
+// so it must set the size; Validate's run before each Sync gives the stored
+// Instance no Old to compare with, hence the status.
+func legacySizelessStorage(in, old *corev1alpha1.Instance, name string) bool {
+	if old != nil {
+		return !hasSize(old.Spec.Components[name].Storage)
+	}
+	return in.Status.Version != ""
 }
 
 // hasSize reports whether storage sets a size.
@@ -238,14 +260,18 @@ func validateEngine(components map[string]corev1alpha1.ComponentSpec) field.Erro
 
 	var errs field.ErrorList
 
-	// Replicas, storage and resources left unset get the provider's
-	// fallbacks; only the values set are checked.
+	// Unset replicas get the provider's default; unset resources ask for
+	// no limits. The storage size is never defaulted: every release since
+	// v0.2.0 required it, so no legacy Instance lacks one.
 	if engine.Replicas != nil && (*engine.Replicas < 1 || *engine.Replicas%2 == 0) {
 		errs = append(errs, field.Invalid(path.Child("replicas"), *engine.Replicas, "must be a positive odd number"))
 	}
 
-	if hasSize(engine.Storage) && engine.Storage.Size.Cmp(minStorage) < 0 {
-		errs = append(errs, field.Invalid(path.Child("storage", "size"), engine.Storage.Size.String(),
+	switch sizePath := path.Child("storage", "size"); {
+	case !hasSize(engine.Storage):
+		errs = append(errs, field.Required(sizePath, storageSizeRequired))
+	case engine.Storage.Size.Cmp(minStorage) < 0:
+		errs = append(errs, field.Invalid(sizePath, engine.Storage.Size.String(),
 			"must be at least "+minStorage.String(),
 		))
 	}
@@ -258,14 +284,14 @@ func validateEngine(components map[string]corev1alpha1.ComponentSpec) field.Erro
 
 // memoryLimitRequired explains why a data-bearing component that sets
 // resources must set a memory limit.
-const memoryLimitRequired = "required when resources is set: resources replaces the default limits as a whole, " +
-	"and mongod without a memory limit sizes its cache from the whole node; set resources to {} for no limits"
+const memoryLimitRequired = "required when resources is set: mongod without a memory limit sizes its cache " +
+	"from the whole node; leave resources unset, or {}, for no requests and no limits"
 
 // validateLimits checks the resources of a data-bearing component: the engine
-// or the config servers. Unset resources get the provider's fallback and {}
-// asks for no limits. Any other value replaces the fallback whole, so it must
-// carry a memory limit; the CPU limit stays optional. withMinimums also
-// checks the limits set against the provider's minimums.
+// or the config servers. Unset resources and {} ask for no requests and no
+// limits. Any other value must carry a memory limit; the CPU limit stays
+// optional. withMinimums also checks the limits set against the provider's
+// minimums.
 func validateLimits(path *field.Path, resources *corev1.ResourceRequirements, withMinimums bool) field.ErrorList {
 	if resources == nil || (len(resources.Limits) == 0 && len(resources.Requests) == 0) {
 		return nil
@@ -311,7 +337,7 @@ func validateRequestsWithinLimits(components map[string]corev1alpha1.ComponentSp
 			if component.Replicas == nil || *component.Replicas <= 0 {
 				continue
 			}
-			resources = hiddenResources(engineResources(components[common.ComponentEngine]), resources)
+			resources = hiddenResources(components[common.ComponentEngine].Resources, resources)
 		}
 		if resources == nil {
 			continue
@@ -375,8 +401,10 @@ func validateHidden(components map[string]corev1alpha1.ComponentSpec) field.Erro
 // validateShardedTopology checks the components of a sharded cluster. The
 // topology requires configServer and proxy, so the runtime has checked they
 // are present.
-func validateShardedTopology(components map[string]corev1alpha1.ComponentSpec) field.ErrorList {
-	path := componentsPath.Key(common.ComponentConfigServer).Child("replicas")
+func validateShardedTopology(in, old *corev1alpha1.Instance) field.ErrorList {
+	components := in.Spec.Components
+	cfgPath := componentsPath.Key(common.ComponentConfigServer)
+	path := cfgPath.Child("replicas")
 	cfgSrv := components[common.ComponentConfigServer]
 
 	var errs field.ErrorList
@@ -393,7 +421,13 @@ func validateShardedTopology(components map[string]corev1alpha1.ComponentSpec) f
 		))
 	}
 
-	errs = append(errs, validateLimits(componentsPath.Key(common.ComponentConfigServer).Child("resources"), cfgSrv.Resources, false)...)
+	// Releases before v2.0.0 required the config servers' storage but not
+	// its size, so a legacy Instance may lack one.
+	if !hasSize(cfgSrv.Storage) && !legacySizelessStorage(in, old, common.ComponentConfigServer) {
+		errs = append(errs, field.Required(cfgPath.Child("storage", "size"), storageSizeRequired))
+	}
+
+	errs = append(errs, validateLimits(cfgPath.Child("resources"), cfgSrv.Resources, false)...)
 	errs = append(errs, validateService(componentsPath.Key(common.ComponentProxy), components[common.ComponentProxy].Service)...)
 
 	return errs

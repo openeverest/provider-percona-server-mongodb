@@ -78,7 +78,7 @@ func defaultSpec() psmdbv1.PerconaServerMongoDBSpec {
 						PersistentVolumeClaimSpec: &corev1.PersistentVolumeClaimSpec{
 							Resources: corev1.VolumeResourceRequirements{
 								Requests: corev1.ResourceList{
-									corev1.ResourceStorage: defaultStorageSize.DeepCopy(),
+									corev1.ResourceStorage: legacyStorageSize.DeepCopy(),
 								},
 							},
 						},

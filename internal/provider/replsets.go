@@ -40,21 +40,16 @@ const (
 	defaultNumShards int32 = 2
 )
 
-// The sizes below are what a v1 user got from the wizard's pre-selected
-// "small" size (spec 015, section 4.13). They are frozen from v2.0.0 GA
-// until the provider declares them as defaults: changing one silently
-// resizes every running cluster that relies on it.
-var (
-	// defaultStorageSize is the data volume of the engine and config
-	// server members whose storage sets no size.
-	defaultStorageSize = resource.MustParse("25Gi")
-	// defaultEngineResources are the resources of the engine members whose
-	// component sets none.
-	defaultEngineResources = limits("1", "4Gi")
-	// defaultConfigServerResources are the resources of the config server
-	// members whose component sets none.
-	defaultConfigServerResources = limits("1", "2Gi")
-)
+// legacyStorageSize is the data volume an earlier release gave a component
+// whose storage set no size.
+//
+// LEGACY (spec 015, E6): storage.size is required from v2.0.0 GA, so only an
+// Instance stored before then can lack one. Sync keeps such a component at
+// the size its volumes hold, this one when it holds none, and reports
+// StorageSizeRequired (see holdStorage). Remove it, with the rest of the
+// legacy path, once the provider's minimum upgradable release is past the
+// last one that admitted an Instance without a size.
+var legacyStorageSize = resource.MustParse("10Gi")
 
 // limits are resource requirements limiting CPU and memory only, so the
 // requests default to the same values.
@@ -65,21 +60,6 @@ func limits(cpu, memory string) corev1.ResourceRequirements {
 			corev1.ResourceMemory: resource.MustParse(memory),
 		},
 	}
-}
-
-// resourcesOrDefault is the resources a component asks for, or def when it
-// sets none. The group is atomic: resources set to {} ask for no limits and
-// are kept, and a partial one is never completed from def.
-func resourcesOrDefault(resources *corev1.ResourceRequirements, def corev1.ResourceRequirements) *corev1.ResourceRequirements {
-	if resources == nil {
-		return def.DeepCopy()
-	}
-	return resources
-}
-
-// engineResources is the resources of the engine members.
-func engineResources(engine corev1alpha1.ComponentSpec) *corev1.ResourceRequirements {
-	return resourcesOrDefault(engine.Resources, defaultEngineResources)
 }
 
 // isSharded reports whether the instance asks for the sharded topology.
@@ -170,16 +150,16 @@ func mongodResources(resources *corev1.ResourceRequirements) corev1.ResourceRequ
 	return out
 }
 
-// mongodVolume builds the data volume of mongod pods, defaultStorageSize on
-// the default storage class unless the storage says otherwise. The storage
-// is defaulted leaf by leaf: {} gets the default size.
+// mongodVolume builds the data volume of mongod pods: the size the storage
+// sets, on its storage class or the cluster's default. Validate requires the
+// size; only a legacy Instance lacks one (see legacyStorageSize).
 func mongodVolume(storage *corev1alpha1.Storage) *psmdbv1.VolumeSpec {
 	volume := &psmdbv1.VolumeSpec{
 		PersistentVolumeClaim: psmdbv1.PVCSpec{
 			PersistentVolumeClaimSpec: &corev1.PersistentVolumeClaimSpec{
 				Resources: corev1.VolumeResourceRequirements{
 					Requests: corev1.ResourceList{
-						corev1.ResourceStorage: defaultStorageSize.DeepCopy(),
+						corev1.ResourceStorage: legacyStorageSize.DeepCopy(),
 					},
 				},
 			},
@@ -243,7 +223,7 @@ func configureReplsets(c *controller.Context) ([]*psmdbv1.ReplsetSpec, error) {
 
 	// TODO: implement disabling
 	if !isSharded(c) {
-		rs := configureReplset(rsName(0), engineReplicas(c), engineResources(engine), engine.Storage, true, config, engine.Service)
+		rs := configureReplset(rsName(0), engineReplicas(c), engine.Resources, engine.Storage, true, config, engine.Service)
 		if err := configureHidden(c, rs); err != nil {
 			return nil, err
 		}
@@ -254,7 +234,7 @@ func configureReplsets(c *controller.Context) ([]*psmdbv1.ReplsetSpec, error) {
 	shards := int(numShards(c))
 	replsets := make([]*psmdbv1.ReplsetSpec, 0, shards)
 	for i := range shards {
-		replsets = append(replsets, configureReplset(rsName(i), engineReplicas(c), engineResources(engine), engine.Storage, false, config, nil))
+		replsets = append(replsets, configureReplset(rsName(i), engineReplicas(c), engine.Resources, engine.Storage, false, config, nil))
 	}
 
 	return replsets, nil
@@ -279,7 +259,7 @@ func configureConfigServerReplset(c *controller.Context) (*psmdbv1.ReplsetSpec, 
 	// name, podDisruptionBudget that we didn't have in the everest operator
 	// Config servers should never be exposed directly - they are internal infrastructure
 	rs := configureReplset("configsvr", configServerReplicas(c),
-		resourcesOrDefault(cfgSrv.Resources, defaultConfigServerResources), cfgSrv.Storage, false, config, nil)
+		cfgSrv.Resources, cfgSrv.Storage, false, config, nil)
 	if err := keepCurrentConfigServerStorageClass(c, rs); err != nil {
 		return nil, err
 	}

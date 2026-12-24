@@ -1,4 +1,5 @@
-# The smallest replica-set Instance: the engine, with nothing set.
+# The smallest replica-set Instance: the engine, with nothing set but the
+# storage size it requires.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -11,3 +12,5 @@ spec:
   components:
     engine:
       type: mongod
+      storage:
+        size: 30Gi

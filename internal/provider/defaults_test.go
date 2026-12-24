@@ -44,21 +44,16 @@ import (
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
 )
 
-// The GA values of spec 015, section 4.13. They are frozen from the
-// provider's first release built for v2.0.0 until it declares them as
-// defaults: a test failing here means a running cluster would be resized.
+// The shape defaults and documented constants of spec 015, E2. They are
+// frozen from the provider's first release built for v2.0.0: a test failing
+// here means a running cluster would change. Capacity has no default.
 const (
 	gaReplicas            = 3
 	gaNumShards           = 2
-	gaStorage             = "25Gi"
-	gaEngineCPU           = "1"
-	gaEngineMemory        = "4Gi"
-	gaConfigServerCPU     = "1"
-	gaConfigServerMemory  = "2Gi"
-	gaMongosCPU           = "1"
-	gaMongosMemory        = "2Gi"
 	gaBackupAgentCPU      = "300m"
 	gaBackupAgentMemory   = "1G"
+	legacySize            = "10Gi"
+	testStorage           = "30Gi"
 	defaultsTestName      = "minimal"
 	defaultsTestNamespace = "db"
 )
@@ -66,13 +61,13 @@ const (
 var topologies = []string{"replicaSet", "sharded"}
 
 // minimalInstance is the smallest Instance a topology allows: its required
-// components, each with nothing set.
+// components, each with nothing set but the storage size it requires.
 func minimalInstance(topology string) *corev1alpha1.Instance {
 	components := map[string]corev1alpha1.ComponentSpec{
-		common.ComponentEngine: {},
+		common.ComponentEngine: sizedOnly(testStorage),
 	}
 	if topology == "sharded" {
-		components[common.ComponentConfigServer] = corev1alpha1.ComponentSpec{}
+		components[common.ComponentConfigServer] = sizedOnly(testStorage)
 		components[common.ComponentProxy] = corev1alpha1.ComponentSpec{}
 	}
 	return &corev1alpha1.Instance{
@@ -130,6 +125,13 @@ func assertLimits(t *testing.T, cpu, memory string, got corev1.ResourceRequireme
 	assert.Empty(t, got.Requests, what+" requests")
 }
 
+// assertNoLimits checks resources that ask for no requests and no limits.
+func assertNoLimits(t *testing.T, got corev1.ResourceRequirements, what string) {
+	t.Helper()
+	assert.Empty(t, got.Limits, what+" limits")
+	assert.Empty(t, got.Requests, what+" requests")
+}
+
 func assertStorage(t *testing.T, size string, volume *psmdbv1.VolumeSpec, what string) {
 	t.Helper()
 	assertQuantity(t, size, storageRequest(t, volume), what+" storage")
@@ -155,7 +157,7 @@ func assertPrefersOnePodPerNode(t *testing.T, az psmdbv1.MultiAZ, component stri
 }
 
 // TestMinimalInstanceGetsTheGAValues checks what a minimal Instance of each
-// topology runs.
+// topology runs: the shape defaults, the size it sets, and no limits.
 func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 	t.Parallel()
 
@@ -169,8 +171,8 @@ func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 		require.Len(t, psmdb.Spec.Replsets, 1)
 		rs := psmdb.Spec.Replsets[0]
 		assert.Equal(t, int32(gaReplicas), rs.Size)
-		assertLimits(t, gaEngineCPU, gaEngineMemory, rs.Resources, "engine")
-		assertStorage(t, gaStorage, rs.VolumeSpec, "engine")
+		assertNoLimits(t, rs.Resources, "engine")
+		assertStorage(t, testStorage, rs.VolumeSpec, "engine")
 		assert.Nil(t, rs.VolumeSpec.PersistentVolumeClaim.StorageClassName)
 		assertPrefersOnePodPerNode(t, rs.MultiAZ, "engine")
 		assert.False(t, rs.Hidden.Enabled)
@@ -187,8 +189,8 @@ func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 
 		hidden := psmdb.Spec.Replsets[0].Hidden
 		require.True(t, hidden.Enabled)
-		assertLimits(t, gaEngineCPU, gaEngineMemory, hidden.Resources, "hidden")
-		assertStorage(t, gaStorage, hidden.VolumeSpec, "hidden")
+		assertNoLimits(t, hidden.Resources, "hidden")
+		assertStorage(t, testStorage, hidden.VolumeSpec, "hidden")
 		assertPrefersOnePodPerNode(t, hidden.MultiAZ, "hidden")
 	})
 
@@ -200,8 +202,8 @@ func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 		require.Len(t, psmdb.Spec.Replsets, gaNumShards)
 		for _, rs := range psmdb.Spec.Replsets {
 			assert.Equal(t, int32(gaReplicas), rs.Size, rs.Name)
-			assertLimits(t, gaEngineCPU, gaEngineMemory, rs.Resources, rs.Name)
-			assertStorage(t, gaStorage, rs.VolumeSpec, rs.Name)
+			assertNoLimits(t, rs.Resources, rs.Name)
+			assertStorage(t, testStorage, rs.VolumeSpec, rs.Name)
 			assertPrefersOnePodPerNode(t, rs.MultiAZ, rs.Name)
 			assert.False(t, rs.Expose.Enabled, rs.Name)
 		}
@@ -209,14 +211,14 @@ func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 		cfg := psmdb.Spec.Sharding.ConfigsvrReplSet
 		require.NotNil(t, cfg)
 		assert.Equal(t, int32(gaReplicas), cfg.Size)
-		assertLimits(t, gaConfigServerCPU, gaConfigServerMemory, cfg.Resources, "configServer")
-		assertStorage(t, gaStorage, cfg.VolumeSpec, "configServer")
+		assertNoLimits(t, cfg.Resources, "configServer")
+		assertStorage(t, testStorage, cfg.VolumeSpec, "configServer")
 		assertPrefersOnePodPerNode(t, cfg.MultiAZ, "configServer")
 
 		mongos := psmdb.Spec.Sharding.Mongos
 		require.NotNil(t, mongos)
 		assert.Equal(t, int32(gaReplicas), mongos.Size)
-		assertLimits(t, gaMongosCPU, gaMongosMemory, mongos.Resources, "mongos")
+		assertNoLimits(t, mongos.Resources, "mongos")
 		assertPrefersOnePodPerNode(t, mongos.MultiAZ, "mongos")
 		assert.Equal(t, corev1.ServiceTypeClusterIP, mongos.Expose.ExposeType)
 	})
@@ -235,21 +237,29 @@ func shardedWith(set func(*corev1alpha1.ComponentSpec), names ...string) *corev1
 	return in
 }
 
-// TestEmptyResourcesAskForNoLimits checks the defaultable resources: {} is
-// a value, no limits, that the default never overrides.
+// TestEmptyResourcesAskForNoLimits checks the resources: {} asks for no
+// limits, which for the engine, the config servers and mongos is also what
+// absent means. The backup agent's are defaultable: {} is a value the
+// default never overrides.
 func TestEmptyResourcesAskForNoLimits(t *testing.T) {
 	t.Parallel()
 
-	psmdb := synced(t, shardedWith(func(c *corev1alpha1.ComponentSpec) {
-		c.Resources = &corev1.ResourceRequirements{}
-	}, common.ComponentEngine, common.ComponentConfigServer, common.ComponentProxy, common.ComponentBackupAgent))
+	empty := func(c *corev1alpha1.ComponentSpec) { c.Resources = &corev1.ResourceRequirements{} }
+	noLimits := []string{common.ComponentEngine, common.ComponentConfigServer, common.ComponentProxy}
+
+	absent := synced(t, shardedWith(func(*corev1alpha1.ComponentSpec) {}))
+	psmdb := synced(t, shardedWith(empty, append(noLimits, common.ComponentBackupAgent)...))
 
 	for _, rs := range psmdb.Spec.Replsets {
-		assert.Empty(t, rs.Resources.Limits, rs.Name)
+		assertNoLimits(t, rs.Resources, rs.Name)
 	}
-	assert.Empty(t, psmdb.Spec.Sharding.ConfigsvrReplSet.Resources.Limits, "configServer")
-	assert.Empty(t, psmdb.Spec.Sharding.Mongos.Resources.Limits, "mongos")
-	assert.Empty(t, psmdb.Spec.Backup.Resources.Limits, "backupAgent")
+	assertNoLimits(t, psmdb.Spec.Sharding.ConfigsvrReplSet.Resources, "configServer")
+	assertNoLimits(t, psmdb.Spec.Sharding.Mongos.Resources, "mongos")
+	assertNoLimits(t, psmdb.Spec.Backup.Resources, "backupAgent")
+
+	// Absent and {} are the same everywhere but the backup agent.
+	psmdb.Spec.Backup.Resources = absent.Spec.Backup.Resources
+	assert.Equal(t, absent.Spec, psmdb.Spec)
 }
 
 // TestEmptySchedulingPolicyPlacesPodsAnywhere checks the defaultable
@@ -305,22 +315,6 @@ func TestPodAffinityTermsSelectTheComponentsPods(t *testing.T) {
 	// The Instance itself is left alone.
 	assert.Nil(t, in.Spec.Components[common.ComponentEngine].SchedulingPolicy.Affinity.PodAntiAffinity.
 		RequiredDuringSchedulingIgnoredDuringExecution[0].LabelSelector)
-}
-
-// TestEmptyStorageGetsTheDefaultSize checks the defaultable storage, which
-// is defaulted leaf by leaf: {} gets the default size.
-func TestEmptyStorageGetsTheDefaultSize(t *testing.T) {
-	t.Parallel()
-
-	bare := synced(t, minimalInstance("sharded"))
-	in := minimalInstance("sharded")
-	for _, name := range []string{common.ComponentEngine, common.ComponentConfigServer} {
-		component := in.Spec.Components[name]
-		component.Storage = &corev1alpha1.Storage{}
-		in.Spec.Components[name] = component
-	}
-
-	assert.Equal(t, bare.Spec, synced(t, in).Spec)
 }
 
 // TestEmptyFollowsAbsence checks every group classified as following
@@ -477,10 +471,62 @@ func withValues(t *testing.T, in *corev1alpha1.Instance, values map[string]any) 
 	return out
 }
 
-// TestDefaultSourcesAgree checks that each field has one value: the Go
+// defaultPreset is the spec of the chart's default ClusterInstancePreset for
+// the topology: the one whose values set default, which the chart labels
+// openeverest.io/default-preset. There must be exactly one.
+func defaultPreset(t *testing.T, topology string) map[string]any {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "charts", "provider-percona-server-mongodb", "values.yaml"))
+	require.NoError(t, err)
+	var values struct {
+		Presets []struct {
+			Name    string         `json:"name"`
+			Enabled bool           `json:"enabled"`
+			Default bool           `json:"default"`
+			Spec    map[string]any `json:"spec"`
+		} `json:"presets"`
+	}
+	require.NoError(t, yaml.Unmarshal(raw, &values))
+
+	var found []map[string]any
+	for _, preset := range values.Presets {
+		if !preset.Enabled || !preset.Default {
+			continue
+		}
+		if got, _, _ := unstructured.NestedString(preset.Spec, "topology", "type"); got == topology {
+			found = append(found, preset.Spec)
+		}
+	}
+	require.Len(t, found, 1, "default presets for %s", topology)
+	return found[0]
+}
+
+// presetInstance is the minimal Instance with the preset's spec, as the UI
+// and the CLI write it.
+func presetInstance(t *testing.T, preset map[string]any) *corev1alpha1.Instance {
+	t.Helper()
+
+	raw, err := json.Marshal(preset)
+	require.NoError(t, err)
+	in := minimalInstance("")
+	in.Spec = corev1alpha1.InstanceSpec{}
+	require.NoError(t, json.Unmarshal(raw, &in.Spec))
+	return in
+}
+
+// isShape reports whether a uiSchema path sets the shape rather than the
+// capacity of the Instance.
+func isShape(path string) bool {
+	return path == "spec.topology.parameters.numShards" || strings.HasSuffix(path, ".replicas")
+}
+
+// TestDefaultSourcesAgree checks that each value has one source. The Go
 // fallbacks Sync applies to a minimal Instance, the defaults: blocks in
-// topology.yaml and the uiSchema defaultValues. Until provider-sdk derives
-// the last two, nothing else keeps them together.
+// topology.yaml and the shape defaultValues of the uiSchema must agree. The
+// capacity defaultValues only pre-fill the form, and must equal the chart's
+// default preset, which itself must be a valid Instance. Until provider-sdk
+// derives them, nothing else keeps them together.
 func TestDefaultSourcesAgree(t *testing.T) {
 	t.Parallel()
 
@@ -530,6 +576,13 @@ func TestDefaultSourcesAgree(t *testing.T) {
 			t.Run("defaults blocks", func(t *testing.T) {
 				defaults := topologyDefaults(t, topology)
 				assert.ElementsMatch(t, wantDefaults[topology], keys(defaults))
+				for name, values := range defaults {
+					// Capacity is never defaulted (spec 015, E1).
+					assert.Nil(t, values.Storage, name)
+					if name != common.ComponentBackupAgent {
+						assert.Nil(t, values.Resources, name)
+					}
+				}
 
 				in := bare()
 				for name, values := range defaults {
@@ -540,11 +593,39 @@ func TestDefaultSourcesAgree(t *testing.T) {
 				assert.Equal(t, want, synced(t, in).Spec)
 			})
 
-			t.Run("uiSchema defaultValues", func(t *testing.T) {
+			t.Run("uiSchema shape defaultValues", func(t *testing.T) {
 				values := uiDefaults(t, topology)
 				assert.ElementsMatch(t, wantUI[topology], keys(values))
 
-				assert.Equal(t, want, synced(t, withValues(t, bare(), values)).Spec)
+				shape := map[string]any{}
+				for path, value := range values {
+					if isShape(path) {
+						shape[path] = value
+					}
+				}
+				assert.Equal(t, want, synced(t, withValues(t, bare(), shape)).Spec)
+			})
+
+			t.Run("uiSchema capacity defaultValues are the default preset", func(t *testing.T) {
+				preset := defaultPreset(t, topology)
+				for path, value := range uiDefaults(t, topology) {
+					got, found, err := unstructured.NestedFieldNoCopy(preset, strings.Split(strings.TrimPrefix(path, "spec."), ".")...)
+					require.NoError(t, err, path)
+					if !assert.True(t, found, "the default preset sets no %s", path) {
+						continue
+					}
+					if quantity, ok := value.(string); ok {
+						assertQuantity(t, quantity, resource.MustParse(fmt.Sprint(got)), path)
+						continue
+					}
+					assert.Equal(t, fmt.Sprint(value), fmt.Sprint(got), path)
+				}
+			})
+
+			t.Run("default preset is a valid Instance", func(t *testing.T) {
+				in := presetInstance(t, defaultPreset(t, topology))
+				res := NewPSMDBProviderInterface().Validate(controller.ValidationInput{Instance: in})
+				assert.Empty(t, res.Errors)
 			})
 		})
 	}
@@ -632,7 +713,6 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 		wantMessage string
 	}{
 		{
-			// An earlier release's 10Gi fallback, on local-path.
 			name:     "growth on a class that can't expand volumes",
 			instance: func() *corev1alpha1.Instance { return minimalInstance("sharded") },
 			objs: []client.Object{
@@ -651,7 +731,7 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 				storageClass("standard", true),
 			},
 			volume: cfgVolume,
-			want:   gaStorage,
+			want:   testStorage,
 		},
 		{
 			name: "the size the volumes hold",
@@ -714,7 +794,69 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 				return
 			}
 			require.Len(t, holds, 1)
+			assert.Equal(t, reasonStorageResizeRejected, holds[0].reason)
 			assert.Contains(t, holds[0].message, tt.wantMessage)
+		})
+	}
+}
+
+// TestLegacyStorageWithoutSize checks the config servers of a sharded
+// Instance stored before v2.0.0 without a storage size: Sync resizes none of
+// their volumes, and reports the size to write.
+//
+// LEGACY (spec 015, E6; see legacyStorageSize): remove with the legacy path.
+func TestLegacyStorageWithoutSize(t *testing.T) {
+	t.Parallel()
+
+	legacy := func() *corev1alpha1.Instance {
+		in := minimalInstance("sharded")
+		in.Status.Version = "8.0.32"
+		in.Spec.Components[common.ComponentConfigServer] = corev1alpha1.ComponentSpec{
+			Storage: &corev1alpha1.Storage{},
+		}
+		return in
+	}
+
+	tests := []struct {
+		name string
+		objs []client.Object
+		want string
+	}{
+		{
+			name: "volumes at an earlier release's fallback",
+			objs: []client.Object{dataPVC("minimal-cfg-0", "cfg", legacySize, "local-path")},
+			want: legacySize,
+		},
+		{
+			name: "volumes grown since",
+			objs: []client.Object{
+				dataPVC("minimal-cfg-0", "cfg", "40Gi", "standard"),
+				dataPVC("minimal-cfg-1", "cfg", "40Gi", "standard"),
+			},
+			want: "40Gi",
+		},
+		{
+			name: "no volumes",
+			want: legacySize,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			psmdb := synced(t, legacy(), tt.objs...)
+			assertStorage(t, tt.want, psmdb.Spec.Sharding.ConfigsvrReplSet.VolumeSpec, "configServer")
+			for _, rs := range psmdb.Spec.Replsets {
+				assertStorage(t, testStorage, rs.VolumeSpec, rs.Name)
+			}
+
+			_, c := syncContext(t, legacy(), tt.objs...)
+			holds, err := holdStorage(c, psmdb)
+			require.NoError(t, err)
+			require.Len(t, holds, 1)
+			assert.Equal(t, reasonStorageSizeRequired, holds[0].reason)
+			assert.Contains(t, holds[0].message, "set spec.components[configServer].storage.size to "+tt.want)
 		})
 	}
 }

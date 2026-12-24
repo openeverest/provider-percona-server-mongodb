@@ -186,14 +186,19 @@ func buildBackupSpec(c *controller.Context) (psmdbv1.BackupSpec, error) {
 
 // defaultBackupAgentResources are the resources of the backup-agent sidecar
 // whose backupAgent component sets none: the minimum PBM needs to run
-// reliably. Frozen like the other defaults (see defaultEngineResources).
+// reliably. A documented provider constant, not capacity chosen for the
+// workload (spec 015, E2), so it is frozen from v2.0.0 GA: changing it
+// restarts every cluster that relies on it.
 var defaultBackupAgentResources = limits("300m", "1G")
 
 // backupAgentResources returns the backup-agent sidecar's resources. The
 // group is atomic like the others: {} asks for no limits, and a partial one
 // is never completed from the default.
 func backupAgentResources(resources *corev1.ResourceRequirements) corev1.ResourceRequirements {
-	return mongodResources(resourcesOrDefault(resources, defaultBackupAgentResources))
+	if resources == nil {
+		resources = defaultBackupAgentResources.DeepCopy()
+	}
+	return mongodResources(resources)
 }
 
 // =============================================================================

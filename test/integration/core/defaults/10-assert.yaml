@@ -1,6 +1,6 @@
-# The GA values of spec 015, section 4.13: 3 members of 1 CPU / 4Gi with
-# 25Gi of storage, one per node preferred, exposed as ClusterIP; a backup
-# agent of 300m / 1G.
+# The shape defaults of spec 015: 3 members, one per node preferred,
+# exposed as ClusterIP, with the storage size the Instance sets and no
+# requests or limits; a backup agent of 300m / 1G.
 apiVersion: psmdb.percona.com/v1
 kind: PerconaServerMongoDB
 metadata:
@@ -10,17 +10,14 @@ spec:
   replsets:
   - name: rs0
     size: 3
-    resources:
-      limits:
-        cpu: "1"
-        memory: 4Gi
-      (requests == null): true
+    (resources.limits == null): true
+    (resources.requests == null): true
     volumeSpec:
       persistentVolumeClaim:
         (storageClassName == null): true
         resources:
           requests:
-            storage: 25Gi
+            storage: 30Gi
     expose:
       enabled: true
       type: ClusterIP

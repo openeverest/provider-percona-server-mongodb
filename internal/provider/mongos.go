@@ -25,10 +25,6 @@ import (
 // whose proxy component asks for no replicas.
 const defaultMongosSize int32 = 3
 
-// defaultMongosResources are the resources of the mongos routers whose
-// component sets none, v1's (see defaultEngineResources).
-var defaultMongosResources = limits("1", "2Gi")
-
 // mongosReplicas is the number of mongos routers a sharded instance asks for.
 func mongosReplicas(c *controller.Context) int32 {
 	if replicas := c.Instance().Spec.Components[common.ComponentProxy].Replicas; replicas != nil {
@@ -52,7 +48,7 @@ func configureMongos(c *controller.Context) (*psmdbv1.MongosSpec, error) {
 	mongosSpec := &psmdbv1.MongosSpec{
 		Size: mongosReplicas(c),
 		MultiAZ: psmdbv1.MultiAZ{
-			Resources: mongodResources(resourcesOrDefault(proxy.Resources, defaultMongosResources)),
+			Resources: mongodResources(proxy.Resources),
 		},
 	}
 

@@ -154,28 +154,23 @@ func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
 		want         []string
 	}{
 		{
-			name:    "unsetting a size above the fallback shrinks",
+			// validateEngine reports it as required.
+			name:    "unsetting a size is no shrink",
 			old:     instance(sized("50Gi"), nil),
 			updated: instance(nil, nil),
-			want:    []string{"spec.components[engine].storage.size"},
 		},
 		{
-			name:    "a storage without a size gets the fallback",
+			name:    "a storage without a size is no shrink",
 			old:     instance(sized("50Gi"), nil),
 			updated: instance(&corev1alpha1.Storage{}, nil),
-			want:    []string{"spec.components[engine].storage.size"},
 		},
 		{
-			// The volumes may hold an earlier release's fallback, so Sync
-			// compares against them instead (holdStorage).
+			// A legacy Instance's volumes hold an earlier release's
+			// fallback, or more, so Sync compares against them instead
+			// (holdStorage).
 			name:    "setting a size where none was set is left to Sync",
 			old:     instance(nil, nil),
 			updated: instance(sized("10Gi"), nil),
-		},
-		{
-			name:    "setting a size above the fallback grows",
-			old:     instance(nil, nil),
-			updated: instance(sized("30Gi"), nil),
 		},
 		{
 			// Reported once, on the engine the hidden members follow.

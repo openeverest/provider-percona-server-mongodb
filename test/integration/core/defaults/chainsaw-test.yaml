@@ -5,12 +5,13 @@ metadata:
   name: core-defaults
 spec:
   description: |
-    A minimal Instance of each topology runs the GA values of spec 015,
-    section 4.13: the provider's fallbacks, which the uiSchema defaultValues
-    and the defaults: blocks of topology.yaml carry too. Hidden members with
-    nothing set follow the engine. These values are frozen from v2.0.0 GA
-    until the provider declares them as defaults: a failure here means
-    running clusters would be resized.
+    A minimal Instance of each topology runs the shape defaults of spec 015:
+    the provider's fallbacks for replicas, the number of shards, placement
+    and the backup agent, which the defaults: blocks of topology.yaml carry
+    too. Capacity is never defaulted: the storage size is required, and
+    resources left unset ask for no requests or limits. Hidden members with
+    nothing set follow the engine. The defaults are frozen from v2.0.0 GA: a
+    failure here means running clusters would change.
   catch:
     - script:
         content: kubectl -n $NAMESPACE get instance,psmdb -o yaml
@@ -30,6 +31,17 @@ spec:
             file: 10-minimal-replicaset.yaml
         - assert:
             file: 10-assert.yaml
+
+    # After a reconciled Instance, so the provider serves its admission
+    # webhook, which fails open.
+    - name: storage-size-required
+      try:
+        - script:
+            content: kubectl -n $NAMESPACE apply -f 40-no-storage-size.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].storage.size')): true
+              (contains($stderr, 'spec.components[configServer].storage.size')): true
 
     - name: hidden-members-follow-the-engine
       try:

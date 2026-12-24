@@ -11,6 +11,8 @@ spec:
   components:
     engine:
       type: mongod
+      storage:
+        size: 30Gi
     hidden:
       type: mongod
       replicas: 2
