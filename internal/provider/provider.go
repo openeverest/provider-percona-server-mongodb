@@ -602,7 +602,7 @@ func CleanupPSMDB(c *controller.Context) error {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up PSMDB cluster", "cluster", c.Name())
 
-	// TODO: Implemenent handling of finalizers
+	// TODO: Implemenet handling of finalizers
 	psmdb := &psmdbv1.PerconaServerMongoDB{
 		ObjectMeta: c.ObjectMeta(c.Name()),
 	}
@@ -677,6 +677,13 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 			// to the parent via spec.clusterName.
 			controller.WatchExternal(&psmdbv1.PerconaServerMongoDBBackup{},
 				handler.EnqueueRequestsFromMapFunc(enqueueOperatorBackupInstance()),
+			),
+			// Watch v2 Backups so the recovery window, which starts at this
+			// Instance's first Succeeded Backup, updates when that status is
+			// written. Operator-backup events can arrive before the Backup
+			// status does.
+			controller.WatchExternal(&backupv1alpha1.Backup{},
+				handler.EnqueueRequestsFromMapFunc(enqueueBackupInstance()),
 			),
 		},
 	}

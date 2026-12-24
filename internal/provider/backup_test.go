@@ -479,6 +479,22 @@ func TestBackupStorageStatuses(t *testing.T) {
 			},
 		}
 	}
+	mkBackup := func(name, instanceName, storage string, completed *metav1.Time) *backupv1alpha1.Backup {
+		return &backupv1alpha1.Backup{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns"},
+			Spec: backupv1alpha1.BackupSpec{
+				Origin: backupv1alpha1.BackupOrigin{
+					Type:        backupv1alpha1.BackupOriginTypeInstance,
+					InstanceRef: &commonv1alpha1.ObjectRef{Name: instanceName},
+				},
+				StorageRef: commonv1alpha1.ObjectRef{Name: storage},
+			},
+			Status: backupv1alpha1.BackupStatus{
+				State:       backupv1alpha1.BackupStateSucceeded,
+				CompletedAt: completed,
+			},
+		}
+	}
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"},
 		Spec: corev1alpha1.InstanceSpec{
@@ -514,8 +530,11 @@ func TestBackupStorageStatuses(t *testing.T) {
 			name: "window spans oldest completion to newest restorable time",
 			objects: []client.Object{
 				mkOpBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z"), mkTime("2026-07-01T10:00:00Z")),
+				mkBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z")),
 				mkOpBackup("b2", "db", "s1", mkTime("2026-07-02T09:00:00Z"), mkTime("2026-07-02T10:00:00Z")),
+				mkBackup("b2", "db", "s1", mkTime("2026-07-02T09:00:00Z")),
 				mkOpBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z"), mkTime("2026-07-03T10:00:00Z")),
+				mkBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z")),
 			},
 			want: []corev1alpha1.InstanceBackupStorageStatus{
 				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
@@ -532,7 +551,9 @@ func TestBackupStorageStatuses(t *testing.T) {
 			name: "other clusters ignored; no restorable time yet is Unavailable",
 			objects: []client.Object{
 				mkOpBackup("b1", "other-db", "s1", mkTime("2026-07-05T09:00:00Z"), mkTime("2026-07-05T10:00:00Z")),
+				mkBackup("b1", "other-db", "s1", mkTime("2026-07-05T09:00:00Z")),
 				mkOpBackup("b2", "db", "s1", mkTime("2026-07-06T09:00:00Z"), nil),
+				mkBackup("b2", "db", "s1", mkTime("2026-07-06T09:00:00Z")),
 			},
 			want: []corev1alpha1.InstanceBackupStorageStatus{
 				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
@@ -542,15 +563,53 @@ func TestBackupStorageStatuses(t *testing.T) {
 				{Name: "s2"},
 			},
 		},
+		{
+			name: "no instance backups — PITR-enabled storage reports Unavailable",
+			objects: []client.Object{
+				// A v1 operator backup of the adopted cluster must not open the window.
+				mkOpBackup("v1", "db", "s1", mkTime("2026-07-01T09:00:00Z"), mkTime("2026-07-01T10:00:00Z")),
+			},
+			want: []corev1alpha1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+					State:  corev1alpha1.PITRStateUnavailable,
+					Reason: pitrReasonNoBackups,
+				}},
+				{Name: "s2"},
+			},
+		},
+		{
+			name: "window starts at the Instance's oldest Succeeded Backup",
+			objects: []client.Object{
+				mkOpBackup("v1", "db", "s1", mkTime("2026-07-01T08:00:00Z"), mkTime("2026-07-01T08:30:00Z")),
+				mkOpBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z"), mkTime("2026-07-01T10:00:00Z")),
+				mkBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z")),
+				mkOpBackup("b2", "db", "s1", mkTime("2026-07-02T09:00:00Z"), mkTime("2026-07-02T10:00:00Z")),
+				mkBackup("b2", "db", "s1", mkTime("2026-07-02T09:00:00Z")),
+				mkOpBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z"), mkTime("2026-07-03T10:00:00Z")),
+				mkBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z")),
+			},
+			want: []corev1alpha1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+					EarliestRestorableTime: mkTime("2026-07-01T09:00:00Z"),
+					LatestRestorableTime:   mkTime("2026-07-02T10:00:00Z"),
+					State:                  corev1alpha1.PITRStateAvailable,
+					Reason:                 pitrReasonWindowAvailable,
+				}},
+				// s2 has backups but PITR is not enabled on it: no PITR block.
+				{Name: "s2"},
+			},
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
 			require.NoError(t, corev1alpha1.AddToScheme(scheme))
+			require.NoError(t, backupv1alpha1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 			fakeClient := fake.NewClientBuilder().
 				WithScheme(scheme).
+				WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, backupInstanceIndex).
 				WithObjects(append([]client.Object{instance}, tc.objects...)...).
 				Build()
 			c := controller.NewContext(context.Background(), fakeClient, instance, "percona-server-mongodb")
@@ -573,6 +632,14 @@ func TestBackupStorageStatuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func backupInstanceIndex(obj client.Object) []string {
+	b := obj.(*backupv1alpha1.Backup)
+	if b.Spec.Origin.InstanceRef == nil || b.Spec.Origin.InstanceRef.Name == "" {
+		return nil
+	}
+	return []string{b.Spec.Origin.InstanceRef.Name}
 }
 
 func assertTimeEqual(t *testing.T, want, got *metav1.Time, msgAndArgs ...any) {
