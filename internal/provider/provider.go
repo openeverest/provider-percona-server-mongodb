@@ -315,7 +315,7 @@ func SyncPSMDB(c *controller.Context) error {
 	}
 
 	oplogSpanMin := detachOplogSpanMin(psmdb)
-	if err := c.Apply(psmdb); err != nil {
+	if err := applyPSMDB(c, psmdb); err != nil {
 		return err
 	}
 	if err := syncOplogSpanMin(c, oplogSpanMin); err != nil {

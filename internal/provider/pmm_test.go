@@ -16,6 +16,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
@@ -25,6 +26,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -198,7 +200,9 @@ func TestApplyPMMBindings(t *testing.T) {
 			message string
 		}{
 			"relative url": {
-				func(o *objects) { o.dst.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"pmm.example.com"}`)} },
+				func(o *objects) {
+					o.dst.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"pmm.example.com"}`)}
+				},
 				`MonitoringDestination "pmm-dst" parameters: invalid parameters: url "pmm.example.com" must be an http:// or https:// URL`,
 			},
 			"url with a path, which the operator has nowhere to put": {
@@ -380,6 +384,31 @@ func TestApplyPMMBindings(t *testing.T) {
 		assert.Equal(t, "pmm.example.com", psmdb.Spec.PMM.ServerHost, "rendered from the binding, not held from the live CR")
 	})
 
+	t.Run("adopting a cluster without monitoring explicitly disables live PMM", func(t *testing.T) {
+		t.Parallel()
+
+		var applied map[string]any
+		c, _ := bindingContextWith(t, interceptor.Funcs{
+			Apply: func(_ context.Context, _ client.WithWatch, cfg runtime.ApplyConfiguration, _ ...client.ApplyOption) error {
+				data, err := json.Marshal(cfg)
+				if err != nil {
+					return err
+				}
+				return json.Unmarshal(data, &applied)
+			},
+		}, "1G", nil, livePSMDB(psmdbv1.AppStateReady, false, false))
+		psmdb := &psmdbv1.PerconaServerMongoDB{ObjectMeta: c.ObjectMeta(bindingTestInstance)}
+
+		require.Nil(t, c.Instance().Spec.Monitoring)
+		require.NoError(t, applyPMMBindings(c, psmdb, metricsTestUsersSecret))
+		require.NoError(t, applyPSMDB(c, psmdb))
+
+		enabled, found, err := unstructured.NestedBool(applied, "spec", "pmm", "enabled")
+		require.NoError(t, err)
+		require.True(t, found, "server-side apply must take ownership of spec.pmm.enabled")
+		assert.False(t, enabled)
+	})
+
 	t.Run("without a pmm entry spec.pmm is disabled", func(t *testing.T) {
 		t.Parallel()
 
@@ -446,4 +475,54 @@ func TestApplyPMMBindings(t *testing.T) {
 		err := c.Get(&corev1.Secret{}, metricsTestUsersSecret)
 		assert.True(t, apierrors.IsNotFound(err), "the operator creates the users secret: %v", err)
 	})
+}
+
+func TestApplyPSMDBPreservesRuntimeApply(t *testing.T) {
+	t.Parallel()
+
+	for name, pmmSpec := range map[string]psmdbv1.PMMSpec{
+		"disabled": {},
+		"enabled":  {Enabled: true, Image: "percona/pmm-client:3.8.0", ServerHost: "pmm.example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var payloads []map[string]any
+			var options []client.ApplyOptions
+			c, _ := bindingContextWith(t, interceptor.Funcs{
+				Apply: func(_ context.Context, _ client.WithWatch, cfg runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+					data, err := json.Marshal(cfg)
+					if err != nil {
+						return err
+					}
+					var payload map[string]any
+					if err := json.Unmarshal(data, &payload); err != nil {
+						return err
+					}
+					payloads = append(payloads, payload)
+					options = append(options, *(&client.ApplyOptions{}).ApplyOptions(opts))
+					return nil
+				},
+			}, "1G", nil)
+			psmdb := &psmdbv1.PerconaServerMongoDB{
+				ObjectMeta: c.ObjectMeta(bindingTestInstance),
+				Spec:       psmdbv1.PerconaServerMongoDBSpec{PMM: pmmSpec, Image: "mongo:latest"},
+			}
+
+			require.NoError(t, applyPSMDB(c, psmdb.DeepCopy()))
+			require.NoError(t, c.Apply(psmdb.DeepCopy()))
+			require.Len(t, payloads, 2)
+			enabled, found, err := unstructured.NestedBool(payloads[0], "spec", "pmm", "enabled")
+			require.NoError(t, err)
+			require.True(t, found)
+			assert.Equal(t, pmmSpec.Enabled, enabled)
+			unstructured.RemoveNestedField(payloads[0], "spec", "pmm", "enabled")
+			unstructured.RemoveNestedField(payloads[1], "spec", "pmm", "enabled")
+			assert.Equal(t, payloads[1], payloads[0], "all other fields use the runtime's rendering")
+			assert.Equal(t, options[1], options[0])
+			assert.Equal(t, "provider-psmdb", options[0].FieldManager)
+			require.NotNil(t, options[0].Force)
+			assert.True(t, *options[0].Force)
+		})
+	}
 }
