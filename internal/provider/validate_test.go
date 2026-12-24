@@ -88,11 +88,51 @@ func TestValidate(t *testing.T) {
 			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = pointer.ToInt32(0) }),
 			want:    []string{"spec.components[engine].replicas"},
 		},
+		// Replicas, storage and resources left unset get the provider's
+		// fallbacks (spec 015, section 4.13).
+		{
+			name:    "minimal replica set",
+			fixture: replicaSetFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: {}}
+			},
+		},
+		{
+			name:    "minimal sharded cluster",
+			fixture: shardedFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Topology.Parameters = nil
+				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+					common.ComponentEngine:       {},
+					common.ComponentConfigServer: {},
+					common.ComponentProxy:        {},
+				}
+			},
+		},
 		{
 			name:    "engine without storage",
 			fixture: replicaSetFixture,
 			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
-			want:    []string{"spec.components[engine].storage"},
+		},
+		{
+			name:    "engine storage without a size",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = &corev1alpha1.Storage{}
+			}),
+		},
+		{
+			name:    "engine without replicas",
+			fixture: replicaSetFixture,
+			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+		},
+		{
+			name:    "config server without storage or replicas",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = nil
+				c.Replicas = nil
+			}),
 		},
 		{
 			name:    "replica set engine at v1 minimums",
@@ -143,21 +183,25 @@ func TestValidate(t *testing.T) {
 			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
-			name:    "engine without limits",
+			name:    "engine without resources",
 			fixture: replicaSetFixture,
 			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Resources = nil }),
-			want:    []string{"spec.components[engine].resources.limits"},
 		},
 		{
-			name:    "engine limits too small or missing",
+			// {} asks for no limits.
+			name:    "engine without limits",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{}
+			}),
+		},
+		{
+			name:    "engine limits too small",
 			fixture: replicaSetFixture,
 			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
 				c.Resources.Limits = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}
 			}),
-			want: []string{
-				"spec.components[engine].resources.limits[cpu]",
-				"spec.components[engine].resources.limits[memory]",
-			},
+			want: []string{"spec.components[engine].resources.limits[cpu]"},
 		},
 		{
 			name:    "unsupported engine service type",

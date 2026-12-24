@@ -213,7 +213,7 @@ presets:
                 cpu: "1"
                 memory: 2Gi
             storage:
-              size: 10Gi
+              size: 25Gi
               # storageClass: ""  # Specify a storage class if you want to set the default
 
 # -- Additional environment variables to set on the provider container

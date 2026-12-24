@@ -26,6 +26,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
+	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
 )
 
 func TestInstanceStorageScalingSpec(t *testing.T) {
@@ -119,6 +120,81 @@ func TestValidateStorageTransition(t *testing.T) {
 			updated.Spec.Parameters = &runtime.RawExtension{Raw: enabled}
 
 			assert.Empty(t, validateStorageTransition(updated, old))
+		})
+	}
+}
+
+// TestValidateStorageTransitionComparesTheSizesMembersGet checks shrinks
+// against the size the members get, fallbacks included.
+func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
+	t.Parallel()
+
+	sized := func(size string) *corev1alpha1.Storage {
+		return &corev1alpha1.Storage{Size: resource.MustParse(size)}
+	}
+	instance := func(engine, hidden *corev1alpha1.Storage) *corev1alpha1.Instance {
+		return &corev1alpha1.Instance{
+			Spec: corev1alpha1.InstanceSpec{
+				Components: map[string]corev1alpha1.ComponentSpec{
+					common.ComponentEngine: {Storage: engine},
+					common.ComponentHidden: {Storage: hidden},
+				},
+			},
+		}
+	}
+
+	tests := []struct {
+		name         string
+		old, updated *corev1alpha1.Instance
+		want         []string
+	}{
+		{
+			name:    "unsetting a size above the fallback shrinks",
+			old:     instance(sized("50Gi"), nil),
+			updated: instance(nil, nil),
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:    "a storage without a size gets the fallback",
+			old:     instance(sized("50Gi"), nil),
+			updated: instance(&corev1alpha1.Storage{}, nil),
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:    "setting a size below the fallback shrinks",
+			old:     instance(nil, nil),
+			updated: instance(sized("10Gi"), nil),
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:    "setting a size above the fallback grows",
+			old:     instance(nil, nil),
+			updated: instance(sized("30Gi"), nil),
+		},
+		{
+			// Reported once, on the engine the hidden members follow.
+			name:    "hidden members following the engine shrink with it",
+			old:     instance(sized("50Gi"), nil),
+			updated: instance(sized("40Gi"), &corev1alpha1.Storage{}),
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:    "unsetting the hidden size falls back to a smaller engine",
+			old:     instance(sized("30Gi"), sized("50Gi")),
+			updated: instance(sized("30Gi"), nil),
+			want:    []string{"spec.components[hidden].storage.size"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got []string
+			for _, err := range validateStorageTransition(tt.updated, tt.old) {
+				got = append(got, err.Field)
+			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

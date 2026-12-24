@@ -3,16 +3,48 @@
 
 # Topology configuration: which components are used and their defaults.
 # parametersSchema references a Go type in definition/types/ for topology parameters.
+#
+# Defaults (spec 015, sections 4.1 and 4.9). Each component's defaults:
+# block carries the value the provider falls back to when the field is
+# unset; the provider-sdk compiles these blocks into schema defaults in a
+# later release. The values follow what a v1 user got from the wizard's
+# pre-selected "small" size and are frozen from v2.0.0 GA: changing one
+# silently resizes every running cluster that relies on it. The uiSchema
+# defaultValues below must match them. numShards defaults to 2 through its
+# parameters schema.
+#
+# Each core-typed group of each component is in one of two classes:
+#   - defaultable: absent gets the default; {} is a value kept as is.
+#     For resources, {} asks for no limits. For storage, defaulted leaf by
+#     leaf, {} gets the default size.
+#   - follows absence: {} means exactly the same as absent. The group never
+#     gets a default, in the UI form either.
+#
+#   component     resources        storage          schedulingPolicy
+#   engine        defaultable      defaultable      follows absence
+#   proxy         defaultable      -                follows absence
+#   configServer  defaultable      defaultable      follows absence
+#   backupAgent   follows absence  -                -
+#
+# backupAgent fills unset CPU and memory from the PBM sidecar's own
+# fallback (1G memory, 300m CPU). Without a schedulingPolicy affinity, the
+# operator keeps each data-bearing member on its own node; mongos replicas
+# may share one.
 config:
   parametersSchema: ShardedTopologyParameters
   components:
     engine:
       defaults:
         replicas: 3
+        resources:
+          limits:
+            cpu: "1"
+            memory: 4Gi
+        storage:
+          size: 25Gi
       # No service: shards are not exposed directly, clients reach them
       # through mongos, and configureReplsets passes nil for a sharded engine.
       supportedFields:
-        required: [storage]
         properties:
           # The engine image comes from image, else version, else the bundle.
           version: {}
@@ -26,6 +58,12 @@ config:
               affinity: {}
               topologySpreadConstraints: {}
     proxy:
+      defaults:
+        replicas: 3
+        resources:
+          limits:
+            cpu: "1"
+            memory: 2Gi
       # mongos routes; it holds no data, so no storage.
       supportedFields:
         properties:
@@ -38,9 +76,16 @@ config:
               topologySpreadConstraints: {}
           service: {}
     configServer:
+      defaults:
+        replicas: 3
+        resources:
+          limits:
+            cpu: "1"
+            memory: 2Gi
+        storage:
+          size: 25Gi
       # Internal to the cluster, so no service.
       supportedFields:
-        required: [storage]
         properties:
           storage: {}
           resources: {}
@@ -125,7 +170,7 @@ ui:
                   path: "spec.topology.parameters.numShards"
                   fieldParams:
                     label: "Nº of shards"
-                    defaultValue: 1
+                    defaultValue: 2
                   validation:
                     required: true
                     min: 1
@@ -272,8 +317,8 @@ ui:
                       fieldParams:
                         label: "Disk"
                         # Matches the size the provider falls back to when none is
-                        # set, so instances created without it keep their volumes.
-                        defaultValue: 10
+                        # set (defaults: above).
+                        defaultValue: 25
                         unit: "Gi"
                       validation:
                         min: 1

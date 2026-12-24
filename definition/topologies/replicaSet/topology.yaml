@@ -4,16 +4,46 @@
 # Topology configuration: which components are used and their defaults.
 # Reference a Go type from definition/types/ via parametersSchema if the
 # topology has parameters.
+#
+# Defaults (spec 015, sections 4.1 and 4.9). Each component's defaults:
+# block carries the value the provider falls back to when the field is
+# unset; the provider-sdk compiles these blocks into schema defaults in a
+# later release. The values follow what a v1 user got from the wizard's
+# pre-selected "small" size and are frozen from v2.0.0 GA: changing one
+# silently resizes every running cluster that relies on it. The uiSchema
+# defaultValues below must match them.
+#
+# Each core-typed group of each component is in one of two classes:
+#   - defaultable: absent gets the default; {} is a value kept as is.
+#     For resources, {} asks for no limits. For storage, defaulted leaf by
+#     leaf, {} gets the default size.
+#   - follows absence: {} means exactly the same as absent. The group never
+#     gets a default, in the UI form either.
+#
+#   component    resources        storage          schedulingPolicy
+#   engine       defaultable      defaultable      follows absence
+#   hidden       follows absence  follows absence  follows absence
+#   backupAgent  follows absence  -                -
+#
+# hidden follows the engine: unset resources and storage, leaf by leaf,
+# take the engine's. backupAgent fills unset CPU and memory from the PBM
+# sidecar's own fallback (1G memory, 300m CPU). Without a schedulingPolicy
+# affinity, the operator keeps each member on its own node.
 config:
   components:
     engine:
       defaults:
         replicas: 3
+        resources:
+          limits:
+            cpu: "1"
+            memory: 4Gi
+        storage:
+          size: 25Gi
       # Declared fields are the ones configureReplsets actually reads. The
       # replica set is the client entry point here, so service applies --
       # unlike in the sharded topology, where clients reach shards via mongos.
       supportedFields:
-        required: [storage]
         properties:
           # The engine image comes from image, else version, else the bundle.
           version: {}
@@ -31,7 +61,7 @@ config:
       optional: true
       # Hidden members: full copies of the data that vote but that clients
       # never see and that never become primary. Unset resources and storage
-      # match the engine's.
+      # match the engine's, so they have no defaults: see above.
       supportedFields:
         properties:
           storage: {}
@@ -205,6 +235,9 @@ ui:
                     message: "Hidden nodes vote in elections, so add them in pairs to keep an odd number of voters"
                   - celExpr: "spec.components.engine.replicas + spec.components.hidden.replicas <= 7"
                     message: "Nodes and hidden nodes together can't exceed 7, the maximum number of voting members"
+            # resources and storage follow absence (see the defaults note at the
+            # top): the form leaves them empty, and the members then match the
+            # engine's, field by field.
             resources:
               uiType: group
               groupType: line
@@ -214,33 +247,30 @@ ui:
                   uiType: quantity
                   fieldParams:
                     label: "Hidden CPU"
-                    defaultValue: 1
+                    helperText: "Leave empty to match the nodes."
                     step: 1
                   validation:
                     min: 0.6
-                    required: true
                 memory:
                   path: "spec.components.hidden.resources.limits.memory"
                   uiType: quantity
                   fieldParams:
                     label: "Hidden memory"
-                    defaultValue: 4
+                    helperText: "Leave empty to match the nodes."
                     step: 0.1
                     unit: "Gi"
                   validation:
                     min: 0.512
-                    required: true
                 disk:
                   path: "spec.components.hidden.storage.size"
                   uiType: quantity
                   fieldParams:
                     label: "Hidden disk"
-                    defaultValue: 25
+                    helperText: "Leave empty to match the nodes."
                     unit: "Gi"
                   validation:
                     min: 1
                     int: true
-                    required: true
                     modes:
                       edit:
                         celExpressions:
@@ -255,8 +285,8 @@ ui:
               path: spec.components.hidden.storage.storageClass
               fieldParams:
                 label: "Hidden storage class"
+                helperText: "Leave empty to match the nodes."
               validation:
-                required: true
                 modes:
                   edit:
                     celExpressions:

@@ -133,6 +133,10 @@ test-integration-core-hidden: ## Run core hidden members integration tests.
 test-integration-core-admission: ## Run admission webhook integration tests.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/core/admission
 
+.PHONY: test-integration-core-defaults
+test-integration-core-defaults: ## Run minimal Instance (GA default values) integration tests.
+	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/core/defaults
+
 .PHONY: test-integration-core-maintenance
 test-integration-core-maintenance: ## Run maintenance (crVersion convergence) integration tests.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/core/maintenance

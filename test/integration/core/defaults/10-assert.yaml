@@ -1,0 +1,29 @@
+# The GA values of spec 015, section 4.13: 3 members of 1 CPU / 4Gi with
+# 25Gi of storage, exposed as ClusterIP.
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: test-psmdb-minimal-rs
+spec:
+  (length(replsets)): 1
+  replsets:
+  - name: rs0
+    size: 3
+    resources:
+      limits:
+        cpu: "1"
+        memory: 4Gi
+      (requests == null): true
+    volumeSpec:
+      persistentVolumeClaim:
+        (storageClassName == null): true
+        resources:
+          requests:
+            storage: 25Gi
+    expose:
+      enabled: true
+      type: ClusterIP
+    hidden:
+      enabled: false
+  sharding:
+    enabled: false

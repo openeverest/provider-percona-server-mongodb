@@ -1,0 +1,88 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-defaults
+spec:
+  description: |
+    A minimal Instance of each topology runs the GA values of spec 015,
+    section 4.13: the provider's fallbacks, which the uiSchema defaultValues
+    and the defaults: blocks of topology.yaml carry too. Hidden members with
+    nothing set follow the engine. These values are frozen from v2.0.0 GA
+    until the provider declares them as defaults: a failure here means
+    running clusters would be resized.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,psmdb -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-server-mongodb
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: minimal-replica-set
+      try:
+        - apply:
+            file: 10-minimal-replicaset.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: hidden-members-follow-the-engine
+      try:
+        - apply:
+            file: 20-add-hidden.yaml
+        - assert:
+            file: 20-assert.yaml
+
+    - name: delete-replica-set
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete in/test-psmdb-minimal-rs psmdb/test-psmdb-minimal-rs --wait=false && sleep 5
+              kubectl -n $NAMESPACE delete secret/everest-secrets-test-psmdb-minimal-rs --ignore-not-found
+              # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
+              kubectl -n $NAMESPACE patch psmdb/test-psmdb-minimal-rs -p '{"metadata":{"finalizers":null}}' --type merge
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-psmdb-minimal-rs
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: psmdb.percona.com/v1
+            kind: PerconaServerMongoDB
+            name: test-psmdb-minimal-rs
+            for:
+              deletion: {}
+
+    - name: minimal-sharded-cluster
+      try:
+        - apply:
+            file: 30-minimal-sharded.yaml
+        - assert:
+            file: 30-assert.yaml
+
+    - name: delete-sharded-cluster
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete in/test-psmdb-minimal-sh psmdb/test-psmdb-minimal-sh --wait=false && sleep 5
+              kubectl -n $NAMESPACE delete secret/everest-secrets-test-psmdb-minimal-sh --ignore-not-found
+              # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
+              kubectl -n $NAMESPACE patch psmdb/test-psmdb-minimal-sh -p '{"metadata":{"finalizers":null}}' --type merge
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-psmdb-minimal-sh
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: psmdb.percona.com/v1
+            kind: PerconaServerMongoDB
+            name: test-psmdb-minimal-sh
+            for:
+              deletion: {}

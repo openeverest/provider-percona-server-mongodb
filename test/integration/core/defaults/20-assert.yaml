@@ -1,0 +1,21 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: test-psmdb-minimal-rs
+spec:
+  replsets:
+  - name: rs0
+    size: 3
+    hidden:
+      enabled: true
+      size: 2
+      resources:
+        limits:
+          cpu: "1"
+          memory: 4Gi
+        (requests == null): true
+      volumeSpec:
+        persistentVolumeClaim:
+          resources:
+            requests:
+              storage: 25Gi

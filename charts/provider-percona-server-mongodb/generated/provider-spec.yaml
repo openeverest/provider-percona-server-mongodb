@@ -582,8 +582,6 @@ spec:
                 service: {}
                 storage: {}
                 version: {}
-              required:
-                - storage
         hidden:
           optional: true
           supportedFields:
@@ -618,8 +616,6 @@ spec:
                     affinity: {}
                     topologySpreadConstraints: {}
                 storage: {}
-              required:
-                - storage
         engine:
           supportedFields:
             openAPIV3Schema:
@@ -634,8 +630,6 @@ spec:
                     topologySpreadConstraints: {}
                 storage: {}
                 version: {}
-              required:
-                - storage
         proxy:
           supportedFields:
             openAPIV3Schema:
@@ -955,17 +949,16 @@ spec:
                   components:
                     cpu:
                       fieldParams:
-                        defaultValue: 1
+                        helperText: Leave empty to match the nodes.
                         label: Hidden CPU
                         step: 1
                       path: spec.components.hidden.resources.limits.cpu
                       uiType: quantity
                       validation:
                         min: 0.6
-                        required: true
                     disk:
                       fieldParams:
-                        defaultValue: 25
+                        helperText: Leave empty to match the nodes.
                         label: Hidden disk
                         unit: Gi
                       path: spec.components.hidden.storage.size
@@ -978,10 +971,9 @@ spec:
                             celExpressions:
                               - celExpr: '!has(original.spec.components.hidden.storage.size) || spec.components.hidden.storage.size >= original.spec.components.hidden.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)'
                                 message: Enable Allow storage shrink before decreasing disk size
-                        required: true
                     memory:
                       fieldParams:
-                        defaultValue: 4
+                        helperText: Leave empty to match the nodes.
                         label: Hidden memory
                         step: 0.1
                         unit: Gi
@@ -989,7 +981,6 @@ spec:
                       uiType: quantity
                       validation:
                         min: 0.512
-                        required: true
                   componentsOrder:
                     - cpu
                     - memory
@@ -1000,6 +991,7 @@ spec:
                   dataSource:
                     provider: storageClasses
                   fieldParams:
+                    helperText: Leave empty to match the nodes.
                     label: Hidden storage class
                   path: spec.components.hidden.storage.storageClass
                   uiType: select
@@ -1009,7 +1001,6 @@ spec:
                         celExpressions:
                           - celExpr: '!has(original.spec.components.hidden.storage.storageClass) || spec.components.hidden.storage.storageClass == original.spec.components.hidden.storage.storageClass'
                             message: The storage class of running hidden nodes can't be changed. Turn hidden nodes off and save first.
-                    required: true
               componentsOrder:
                 - numberOfHiddenNodes
                 - resources
@@ -1427,7 +1418,7 @@ spec:
                             required: true
                         disk:
                           fieldParams:
-                            defaultValue: 10
+                            defaultValue: 25
                             label: Disk
                             unit: Gi
                           path: spec.components.configServer.storage.size
@@ -1567,7 +1558,7 @@ spec:
                         required: true
                     numberOfShards:
                       fieldParams:
-                        defaultValue: 1
+                        defaultValue: 2
                         label: Nº of shards
                       path: spec.topology.parameters.numShards
                       uiType: number

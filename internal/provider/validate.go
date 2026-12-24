@@ -105,9 +105,18 @@ func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 		} {
 			updatedComponent, updatedOK := in.Spec.Components[name]
 			oldComponent, oldOK := old.Spec.Components[name]
-			if !updatedOK || !oldOK ||
-				updatedComponent.Storage == nil || oldComponent.Storage == nil ||
-				updatedComponent.Storage.Size.Cmp(oldComponent.Storage.Size) >= 0 {
+			if !updatedOK || !oldOK {
+				continue
+			}
+			// Hidden members without a size of their own follow the
+			// engine's, which is checked already.
+			if name == common.ComponentHidden && !hasSize(updatedComponent.Storage) && !hasSize(oldComponent.Storage) {
+				continue
+			}
+			// Compare the sizes the members get, so that unsetting a size
+			// larger than the fallback counts as a shrink too.
+			updatedSize := dataVolumeSize(in.Spec.Components, name)
+			if updatedSize.Cmp(dataVolumeSize(old.Spec.Components, name)) >= 0 {
 				continue
 			}
 
@@ -119,6 +128,25 @@ func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 		return errs
 	}
 	return nil
+}
+
+// dataVolumeSize is the size of the data volume of the named component's
+// members: the size its storage sets, the engine's for hidden members that
+// set none, and defaultStorageSize otherwise.
+func dataVolumeSize(components map[string]corev1alpha1.ComponentSpec, name string) resource.Quantity {
+	storage := components[name].Storage
+	if name == common.ComponentHidden {
+		storage = hiddenStorage(components[common.ComponentEngine].Storage, storage)
+	}
+	if storage == nil || storage.Size.IsZero() {
+		return defaultStorageSize
+	}
+	return storage.Size
+}
+
+// hasSize reports whether storage sets a size.
+func hasSize(storage *corev1alpha1.Storage) bool {
+	return storage != nil && !storage.Size.IsZero()
 }
 
 // ValidateReferences checks the rules that read other objects: the user
@@ -205,17 +233,13 @@ func validateEngine(components map[string]corev1alpha1.ComponentSpec) field.Erro
 
 	var errs field.ErrorList
 
-	switch {
-	case engine.Replicas == nil:
-		errs = append(errs, field.Required(path.Child("replicas"), ""))
-	case *engine.Replicas < 1 || *engine.Replicas%2 == 0:
+	// Replicas, storage and resources left unset get the provider's
+	// fallbacks; only the values set are checked.
+	if engine.Replicas != nil && (*engine.Replicas < 1 || *engine.Replicas%2 == 0) {
 		errs = append(errs, field.Invalid(path.Child("replicas"), *engine.Replicas, "must be a positive odd number"))
 	}
 
-	switch {
-	case engine.Storage == nil:
-		errs = append(errs, field.Required(path.Child("storage"), ""))
-	case engine.Storage.Size.Cmp(minStorage) < 0:
+	if hasSize(engine.Storage) && engine.Storage.Size.Cmp(minStorage) < 0 {
 		errs = append(errs, field.Invalid(path.Child("storage", "size"), engine.Storage.Size.String(),
 			"must be at least "+minStorage.String(),
 		))
@@ -228,19 +252,17 @@ func validateEngine(components map[string]corev1alpha1.ComponentSpec) field.Erro
 }
 
 // validateLimits checks the engine's CPU and memory limits against the
-// provider's minimums.
+// provider's minimums. Unset resources get the provider's fallback, and
+// resources set without a limit ask for none, so only the limits set are
+// checked.
 func validateLimits(path *field.Path, resources *corev1.ResourceRequirements) field.ErrorList {
-	if resources == nil || resources.Limits == nil {
-		return field.ErrorList{field.Required(path, "")}
+	if resources == nil {
+		return nil
 	}
 
 	var errs field.ErrorList
 	for _, limit := range minLimits {
-		value, ok := resources.Limits[limit.name]
-		switch {
-		case !ok:
-			errs = append(errs, field.Required(path.Key(string(limit.name)), "must be at least "+limit.min.String()))
-		case value.Cmp(limit.min) < 0:
+		if value, ok := resources.Limits[limit.name]; ok && value.Cmp(limit.min) < 0 {
 			errs = append(errs, field.Invalid(path.Key(string(limit.name)), value.String(),
 				"must be at least "+limit.min.String(),
 			))
@@ -265,13 +287,11 @@ func validateHidden(components map[string]corev1alpha1.ComponentSpec) field.Erro
 
 	var errs field.ErrorList
 
-	if engine := components[common.ComponentEngine]; engine.Replicas != nil {
-		if voting := *engine.Replicas + *hidden.Replicas; voting > maxVotingMembers {
-			errs = append(errs, field.Invalid(path.Child("replicas"), *hidden.Replicas, fmt.Sprintf(
-				"together with spec.components[engine].replicas must not exceed %d voting members, got %d",
-				maxVotingMembers, voting,
-			)))
-		}
+	if voting := replsetSize(components[common.ComponentEngine].Replicas) + *hidden.Replicas; voting > maxVotingMembers {
+		errs = append(errs, field.Invalid(path.Child("replicas"), *hidden.Replicas, fmt.Sprintf(
+			"together with spec.components[engine].replicas must not exceed %d voting members, got %d",
+			maxVotingMembers, voting,
+		)))
 	}
 
 	if hidden.Storage != nil && !hidden.Storage.Size.IsZero() && hidden.Storage.Size.Cmp(minStorage) < 0 {
@@ -303,13 +323,12 @@ func validateShardedTopology(components map[string]corev1alpha1.ComponentSpec) f
 
 	var errs field.ErrorList
 
+	// Unset replicas get the provider's fallback, which satisfies both rules.
 	switch {
 	case cfgSrv.Replicas == nil:
-		errs = append(errs, field.Required(path, ""))
 	case *cfgSrv.Replicas < 1 || *cfgSrv.Replicas%2 == 0:
 		errs = append(errs, field.Invalid(path, *cfgSrv.Replicas, "must be a positive odd number"))
-	case components[common.ComponentEngine].Replicas != nil &&
-		*components[common.ComponentEngine].Replicas > 1 && *cfgSrv.Replicas < 3:
+	case replsetSize(components[common.ComponentEngine].Replicas) > 1 && *cfgSrv.Replicas < 3:
 		// Multi-node setup requires at least 3 replicas for configServer
 		errs = append(errs, field.Invalid(path, *cfgSrv.Replicas,
 			"must be at least 3 when spec.components[engine].replicas is greater than 1",

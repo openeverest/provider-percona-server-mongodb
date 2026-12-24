@@ -1,0 +1,61 @@
+# The GA values of spec 015, section 4.13: 2 shards of 3 members of 1 CPU /
+# 4Gi with 25Gi of storage, 3 config servers of 1 CPU / 2Gi with 25Gi, and 3
+# mongos of 1 CPU / 2Gi exposed as ClusterIP.
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: test-psmdb-minimal-sh
+spec:
+  (length(replsets)): 2
+  replsets:
+  - name: rs0
+    size: 3
+    resources:
+      limits:
+        cpu: "1"
+        memory: 4Gi
+      (requests == null): true
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 25Gi
+    expose:
+      enabled: false
+  - name: rs1
+    size: 3
+    resources:
+      limits:
+        cpu: "1"
+        memory: 4Gi
+      (requests == null): true
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 25Gi
+    expose:
+      enabled: false
+  sharding:
+    enabled: true
+    configsvrReplSet:
+      size: 3
+      resources:
+        limits:
+          cpu: "1"
+          memory: 2Gi
+        (requests == null): true
+      volumeSpec:
+        persistentVolumeClaim:
+          resources:
+            requests:
+              storage: 25Gi
+    mongos:
+      size: 3
+      resources:
+        limits:
+          cpu: "1"
+          memory: 2Gi
+        (requests == null): true
+      expose:
+        type: ClusterIP
