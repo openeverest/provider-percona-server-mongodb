@@ -191,7 +191,7 @@ func legacyStorageWarnings(in *corev1alpha1.Instance) []string {
 		return nil
 	}
 	path := componentsPath.Key(common.ComponentConfigServer).Child("storage", "size")
-	return []string{fmt.Sprintf("%s is required from OpenEverest v2.0.0, which picks no size for you: "+
+	return []string{fmt.Sprintf(reasonStorageSizeRequired+": %s is required from OpenEverest v2.0.0, which picks no size for you: "+
 		"set it to the size the volumes of the config servers hold, which the provider logs (10Gi unless they "+
 		"were resized); until then they keep that size", path)}
 }
