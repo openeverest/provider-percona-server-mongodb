@@ -1304,8 +1304,12 @@ func selectPITRBaseBackup(
 		if pitr.Date != nil {
 			msg = fmt.Sprintf("%s at or before %s", msg, pitr.Date.UTC().Format(time.RFC3339))
 		}
+		// Terminal: a later backup completes after the target and cannot be a
+		// base, and waiting cannot create a backup that already finished before
+		// it. Pending here never ends (for example a target in the gap between
+		// an adopted cluster's v1 backups and v2's first full backup).
 		return nil, &controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStatePending,
+			State:   backupv1alpha1.RestoreStateFailed,
 			Message: msg,
 		}
 	}
