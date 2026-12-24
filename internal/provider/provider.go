@@ -261,6 +261,9 @@ func SyncPSMDB(c *controller.Context) error {
 		return err
 	}
 	configureTLS(psmdb, tls, keep)
+	if err := holdCRVersionForPBMSecret(c, psmdb, keep); err != nil {
+		return err
+	}
 	psmdb.Spec.Unsafe.TLS = !tlsEnabled(tls.Mode)
 	if err := acceptClientsWithoutCertificates(c, psmdb, tls); err != nil {
 		return fmt.Errorf("configure TLS: %w", err)

@@ -29,6 +29,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/yaml"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -151,6 +152,49 @@ func keepCertificates(c *controller.Context, tls definition.TLSParameters) (bool
 	}
 	_, issuedByCertManager := secret.Annotations[cmapi.CertificateNameKey]
 	return !issuedByCertManager, nil
+}
+
+// pbmSecretCRVersion is the first crVersion whose StatefulSet mounts the
+// <cluster>-pbm TLS Secret into the backup agent.
+const pbmSecretCRVersion = "1.24.0"
+
+// holdCRVersionForPBMSecret keeps the current crVersion while raising it would
+// make the pods mount a <cluster>-pbm Secret that doesn't exist. With
+// userProvidedOnly certificates the operator never creates it, and the pods
+// would fail with FailedMount. Once the Secret exists, the upgrade goes ahead.
+func holdCRVersionForPBMSecret(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB, keep bool) error {
+	if !keep || !psmdb.Spec.Backup.Enabled || psmdb.Spec.CRVersion == "" {
+		return nil
+	}
+	if versionLessThan(psmdb.Spec.CRVersion, pbmSecretCRVersion) {
+		return nil
+	}
+
+	current := &psmdbv1.PerconaServerMongoDB{}
+	if err := c.Get(current, c.Name()); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("fetching current PSMDB CR: %w", err)
+	}
+	if current.Spec.CRVersion == "" || !versionLessThan(current.Spec.CRVersion, pbmSecretCRVersion) {
+		return nil
+	}
+
+	name := current.Name + "-pbm"
+	if current.Spec.Secrets != nil && current.Spec.Secrets.SSLPBM != "" {
+		name = current.Spec.Secrets.SSLPBM
+	}
+	if err := c.Get(&corev1.Secret{}, name); err == nil {
+		return nil
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get PBM certificate secret: %w", err)
+	}
+
+	log.FromContext(c.Context()).Info("Holding CRVersion: the PBM TLS secret is missing and the operator won't create it for user-provided certificates",
+		"crVersion", current.Spec.CRVersion, "secret", name)
+	psmdb.Spec.CRVersion = current.Spec.CRVersion
+	return nil
 }
 
 // acceptClientsWithoutCertificates lets TLS clients connect with a server
