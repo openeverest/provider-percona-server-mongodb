@@ -128,15 +128,9 @@ func convergedCRVersion(c *controller.Context) (string, error) {
 		return current.Spec.CRVersion, nil
 	}
 
-	token := "upgrade-to-" + operatorVer
-	spec, err := c.ProviderSpec()
+	token, err := crVersionUpgradeToken(c, operatorVer)
 	if err != nil {
-		// The token must stay stable while the action is pending; a transient
-		// Provider read failure must not flap it to the fallback.
-		return "", fmt.Errorf("fetching provider spec for the approval token: %w", err)
-	}
-	if spec.Release != nil && spec.Release.Version != "" {
-		token = "upgrade-to-" + spec.Release.Version
+		return "", err
 	}
 	approved := c.RequestMaintenance(token,
 		"Apply the new engine compatibility version (causes a brief rolling restart)",
@@ -145,6 +139,22 @@ func convergedCRVersion(c *controller.Context) (string, error) {
 		return operatorVer, nil
 	}
 	return current.Spec.CRVersion, nil
+}
+
+// crVersionUpgradeToken returns the maintenance token that approves
+// converging crVersion onto operatorVer. It names the provider release, not
+// operator internals.
+func crVersionUpgradeToken(c *controller.Context, operatorVer string) (string, error) {
+	spec, err := c.ProviderSpec()
+	if err != nil {
+		// The token must stay stable while the action is pending; a transient
+		// Provider read failure must not flap it to the fallback.
+		return "", fmt.Errorf("fetching provider spec for the approval token: %w", err)
+	}
+	if spec.Release != nil && spec.Release.Version != "" {
+		return "upgrade-to-" + spec.Release.Version, nil
+	}
+	return "upgrade-to-" + operatorVer, nil
 }
 
 // versionLessThan reports a < b semantically, falling back to inequality-means-
@@ -261,7 +271,11 @@ func SyncPSMDB(c *controller.Context) error {
 		return err
 	}
 	configureTLS(psmdb, tls, keep)
-	if err := holdCRVersionForPBMSecret(c, psmdb, keep); err != nil {
+	pbmMissing, err := ensurePBMCertificate(c, tls, keep, psmdb.Spec.Backup.Enabled)
+	if err != nil {
+		return err
+	}
+	if err := holdCRVersionForPBMSecret(c, psmdb, pbmMissing); err != nil {
 		return err
 	}
 	psmdb.Spec.Unsafe.TLS = !tlsEnabled(tls.Mode)
@@ -677,6 +691,11 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 			// to the parent via spec.clusterName.
 			controller.WatchExternal(&psmdbv1.PerconaServerMongoDBBackup{},
 				handler.EnqueueRequestsFromMapFunc(enqueueOperatorBackupInstance()),
+			),
+			// Watch the PBM certificate Secrets so a crVersion upgrade held
+			// for a missing one goes ahead as soon as someone creates it.
+			controller.WatchExternal(&corev1.Secret{},
+				handler.EnqueueRequestsFromMapFunc(enqueuePBMCertificateInstance()),
 			),
 			// Watch v2 Backups so the recovery window, which starts at this
 			// Instance's first Succeeded Backup, updates when that status is
