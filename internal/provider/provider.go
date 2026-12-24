@@ -22,6 +22,7 @@ import (
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -235,6 +236,15 @@ func SyncPSMDB(c *controller.Context) error {
 		}
 		psmdb.Spec.Sharding.Mongos = mongos
 	}
+	live, err := liveEngine(c)
+	if err != nil {
+		return err
+	}
+	holds, err := holdStorage(c, live)
+	if err != nil {
+		return fmt.Errorf("compare storage with the volumes: %w", err)
+	}
+	applyStorageHolds(psmdb, holds)
 	applyScheduling(c, psmdb)
 	labelPods(c, psmdb)
 	if err := renderMonitoringPodAnnotations(c, psmdb); err != nil {
@@ -641,6 +651,8 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 			// Deployments are read to discover the running operator version,
 			// StatefulSets to tell whether the cluster has rolled out.
 			appsv1.AddToScheme,
+			// StorageClasses tell whether volumes can be expanded.
+			storagev1.AddToScheme,
 		},
 		WatchConfigs: []controller.WatchConfig{
 			// Watch owned PSMDB resources - only trigger on spec changes

@@ -143,6 +143,15 @@ func StatusPSMDB(c *controller.Context) (controller.Status, error) {
 
 	status := withDesiredReplicas(c, observe(psmdb, sets.Items, restore))
 
+	holds, err := holdStorage(c, psmdb)
+	if err != nil {
+		return controller.Status{}, fmt.Errorf("compare storage with the volumes: %w", err)
+	}
+	for _, hold := range holds {
+		// Only a person can resolve it: the size asked for can't be given.
+		status = status.WithTerminalProblem(reasonStorageResizeRejected, hold.message)
+	}
+
 	// The connection details are reported as soon as clients can connect,
 	// not only once the cluster has converged: whoever is told the database
 	// is available must find where to connect, and the details must follow a

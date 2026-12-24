@@ -8,27 +8,36 @@
 # Defaults (spec 015, sections 4.1 and 4.9). Each component's defaults:
 # block carries the value the provider falls back to when the field is
 # unset; the provider-sdk compiles these blocks into schema defaults in a
-# later release. The values follow what a v1 user got from the wizard's
-# pre-selected "small" size and are frozen from v2.0.0 GA: changing one
-# silently resizes every running cluster that relies on it. The uiSchema
-# defaultValues below must match them.
+# later release. The sizes follow what a v1 user got from the wizard's
+# pre-selected "small" size, as limits only (Kubernetes copies a missing
+# request from its limit). They are frozen from the provider's first
+# release built for v2.0.0: changing one silently resizes every running
+# cluster that relies on it. The uiSchema defaultValues below carry the
+# same values, and TestDefaultSourcesAgree checks all three agree.
 #
 # Each core-typed group of each component is in one of two classes:
-#   - defaultable: absent gets the default; {} is a value kept as is.
-#     For resources, {} asks for no limits. For storage, defaulted leaf by
-#     leaf, {} gets the default size.
+#   - defaultable: absent gets the default; set, the value replaces it
+#     whole. resources and schedulingPolicy are atomic, so {} asks for no
+#     limits and places the pods anywhere. storage is defaulted leaf by
+#     leaf, so {} gets the default size.
 #   - follows absence: {} means exactly the same as absent. The group never
 #     gets a default, in the UI form either.
 #
 #   component    resources        storage          schedulingPolicy
-#   engine       defaultable      defaultable      follows absence
-#   hidden       follows absence  follows absence  follows absence
-#   backupAgent  follows absence  -                -
+#   engine       defaultable      defaultable      defaultable
+#   hidden       follows absence  follows absence  defaultable
+#   backupAgent  defaultable      -                -
 #
 # hidden follows the engine: unset resources and storage, leaf by leaf,
-# take the engine's. backupAgent fills unset CPU and memory from the PBM
-# sidecar's own fallback (1G memory, 300m CPU). Without a schedulingPolicy
-# affinity, the operator keeps each member on its own node.
+# take the engine's. The hidden replicas defaultValue (2) is a wizard-only
+# convenience for when the toggle is switched on: absent, hidden members
+# are off.
+#
+# The default schedulingPolicy is v1's default pod scheduling policy: it
+# prefers one pod per node, so a minimal Instance still schedules on a
+# single-node cluster. A pod (anti-)affinity term that selects no pods, like
+# its own, selects the component's pods (the way topology spread
+# constraints do), so it can be written once for every Instance.
 config:
   components:
     engine:
@@ -40,6 +49,13 @@ config:
             memory: 4Gi
         storage:
           size: 25Gi
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
       # Declared fields are the ones configureReplsets actually reads. The
       # replica set is the client entry point here, so service applies --
       # unlike in the sharded topology, where clients reach shards via mongos.
@@ -62,6 +78,14 @@ config:
       # Hidden members: full copies of the data that vote but that clients
       # never see and that never become primary. Unset resources and storage
       # match the engine's, so they have no defaults: see above.
+      defaults:
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
       supportedFields:
         properties:
           storage: {}
@@ -73,8 +97,12 @@ config:
               topologySpreadConstraints: {}
     backupAgent:
       optional: true
-      # The PBM sidecar's resources default to 1G memory / 300m CPU
-      # (buildBackupSpec) but can be overridden here.
+      # The PBM sidecar's resources (buildBackupSpec).
+      defaults:
+        resources:
+          limits:
+            cpu: 300m
+            memory: 1G
       supportedFields:
         properties:
           resources: {}

@@ -1,0 +1,209 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package provider
+
+import (
+	"fmt"
+	"strings"
+
+	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
+	"github.com/percona/percona-server-mongodb-operator/pkg/naming"
+	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+
+	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
+)
+
+// reasonStorageResizeRejected is the status word of an Instance whose data
+// volumes can't take the size it asks for.
+const reasonStorageResizeRejected = "StorageResizeRejected"
+
+// dataClaimPrefix starts the name of the PVCs holding mongod's data, as
+// opposed to its logs.
+const dataClaimPrefix = "mongod-data-"
+
+// storageHold is a component whose data volumes Sync keeps at the size they
+// hold, because the operator can't give them the size the Instance asks for.
+// Left to it, the operator would revert the size in the PerconaServerMongoDB
+// object and Sync would apply it again, forever.
+type storageHold struct {
+	component string
+	requested resource.Quantity
+	held      resource.Quantity
+	message   string
+}
+
+// holdStorage compares the size each data-bearing component asks for with
+// the volumes its members hold, and returns the components whose volumes
+// can't take it:
+//   - a larger size, on a StorageClass that can't expand volumes;
+//   - a smaller size, while volume shrink is off.
+//
+// The volumes are what counts, not the stored Instance: an unset size may
+// hold an earlier release's fallback. live is the running cluster; hidden
+// members it doesn't run hold no volume that matters, since turning them on
+// deletes the old volumes first.
+func holdStorage(c *controller.Context, live *psmdbv1.PerconaServerMongoDB) ([]storageHold, error) {
+	scaling, err := instanceStorageScalingSpec(c.Instance())
+	if err != nil {
+		return nil, err
+	}
+
+	components := map[string]string{common.ComponentEngine: naming.ComponentMongod}
+	if isSharded(c) {
+		components[common.ComponentConfigServer] = naming.ComponentConfigSrv
+	} else if live != nil && hiddenRunning(live) && hiddenReplicas(c) > 0 {
+		components[common.ComponentHidden] = naming.ComponentHidden
+	}
+
+	var holds []storageHold
+	for _, name := range []string{common.ComponentEngine, common.ComponentHidden, common.ComponentConfigServer} {
+		operatorComponent, ok := components[name]
+		if !ok {
+			continue
+		}
+		hold, err := holdComponentStorage(c, name, operatorComponent, scaling.EnableVolumeShrink)
+		if err != nil {
+			return nil, err
+		}
+		if hold != nil {
+			holds = append(holds, *hold)
+		}
+	}
+	return holds, nil
+}
+
+// hiddenRunning reports whether the running cluster has hidden members.
+func hiddenRunning(live *psmdbv1.PerconaServerMongoDB) bool {
+	for _, rs := range live.Spec.Replsets {
+		if rs != nil && rs.Hidden.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func holdComponentStorage(c *controller.Context, name, operatorComponent string, shrinkEnabled bool) (*storageHold, error) {
+	pvcs := &corev1.PersistentVolumeClaimList{}
+	if err := c.List(pvcs, client.MatchingLabels{
+		naming.LabelKubernetesInstance:  c.Name(),
+		naming.LabelKubernetesComponent: operatorComponent,
+	}); err != nil {
+		return nil, fmt.Errorf("list the volumes of %s: %w", name, err)
+	}
+
+	var held resource.Quantity
+	var storageClass *string
+	for i := range pvcs.Items {
+		pvc := &pvcs.Items[i]
+		if !strings.HasPrefix(pvc.Name, dataClaimPrefix) || !pvc.DeletionTimestamp.IsZero() {
+			continue
+		}
+		size := pvc.Status.Capacity[corev1.ResourceStorage]
+		if size.IsZero() {
+			size = pvc.Spec.Resources.Requests[corev1.ResourceStorage]
+		}
+		if size.Cmp(held) > 0 {
+			held = size
+			storageClass = pvc.Spec.StorageClassName
+		}
+	}
+	if held.IsZero() {
+		return nil, nil
+	}
+
+	requested := dataVolumeSize(c.Instance().Spec.Components, name)
+	sizePath := componentsPath.Key(name).Child("storage", "size")
+	switch requested.Cmp(held) {
+	case 0:
+		return nil, nil
+	case -1:
+		if shrinkEnabled {
+			return nil, nil
+		}
+		return &storageHold{
+			component: name,
+			requested: requested,
+			held:      held,
+			message: fmt.Sprintf("spec.components[%s] asks for %s of storage, but its volumes hold %s and "+
+				"spec.parameters.storageScaling.enableVolumeShrink is off; set %s to %s, or enable volume shrink",
+				name, requested.String(), held.String(), sizePath, held.String()),
+		}, nil
+	}
+
+	expandable, err := storageClassExpands(c, storageClass)
+	if err != nil || expandable {
+		return nil, err
+	}
+	return &storageHold{
+		component: name,
+		requested: requested,
+		held:      held,
+		message: fmt.Sprintf("spec.components[%s] asks for %s of storage, but its volumes hold %s and "+
+			"StorageClass %s can't expand volumes; set %s to %s, or move to a StorageClass that allows volume expansion",
+			name, requested.String(), held.String(), *storageClass, sizePath, held.String()),
+	}, nil
+}
+
+// storageClassExpands reports whether the named StorageClass allows volume
+// expansion. A class that isn't named or can't be read is left to the
+// operator, which reports what goes wrong.
+func storageClassExpands(c *controller.Context, name *string) (bool, error) {
+	if name == nil || *name == "" {
+		return true, nil
+	}
+	class := &storagev1.StorageClass{}
+	if err := c.Client().Get(c.Context(), client.ObjectKey{Name: *name}, class); err != nil {
+		if apierrors.IsNotFound(err) {
+			return true, nil
+		}
+		return false, fmt.Errorf("get StorageClass %q: %w", *name, err)
+	}
+	return class.AllowVolumeExpansion != nil && *class.AllowVolumeExpansion, nil
+}
+
+// applyStorageHolds keeps the volumes of every held component at the size
+// they hold.
+func applyStorageHolds(psmdb *psmdbv1.PerconaServerMongoDB, holds []storageHold) {
+	set := func(volume *psmdbv1.VolumeSpec, size resource.Quantity) {
+		if volume == nil || volume.PersistentVolumeClaim.PersistentVolumeClaimSpec == nil {
+			return
+		}
+		volume.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = size.DeepCopy()
+	}
+	for _, hold := range holds {
+		switch hold.component {
+		case common.ComponentEngine:
+			for _, rs := range psmdb.Spec.Replsets {
+				set(rs.VolumeSpec, hold.held)
+			}
+		case common.ComponentHidden:
+			for _, rs := range psmdb.Spec.Replsets {
+				if rs.Hidden.Enabled {
+					set(rs.Hidden.VolumeSpec, hold.held)
+				}
+			}
+		case common.ComponentConfigServer:
+			if cfg := psmdb.Spec.Sharding.ConfigsvrReplSet; cfg != nil {
+				set(cfg.VolumeSpec, hold.held)
+			}
+		}
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/AlekSi/pointer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -95,6 +96,7 @@ func TestValidateStorageTransition(t *testing.T) {
 				Spec: corev1alpha1.InstanceSpec{
 					Components: map[string]corev1alpha1.ComponentSpec{
 						component: {
+							Replicas: pointer.ToInt32(2),
 							Storage: &corev1alpha1.Storage{
 								Size: resource.MustParse("12Gi"),
 							},
@@ -132,15 +134,18 @@ func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
 	sized := func(size string) *corev1alpha1.Storage {
 		return &corev1alpha1.Storage{Size: resource.MustParse(size)}
 	}
-	instance := func(engine, hidden *corev1alpha1.Storage) *corev1alpha1.Instance {
+	instanceWithHidden := func(engine, hidden *corev1alpha1.Storage, hiddenReplicas *int32) *corev1alpha1.Instance {
 		return &corev1alpha1.Instance{
 			Spec: corev1alpha1.InstanceSpec{
 				Components: map[string]corev1alpha1.ComponentSpec{
 					common.ComponentEngine: {Storage: engine},
-					common.ComponentHidden: {Storage: hidden},
+					common.ComponentHidden: {Replicas: hiddenReplicas, Storage: hidden},
 				},
 			},
 		}
+	}
+	instance := func(engine, hidden *corev1alpha1.Storage) *corev1alpha1.Instance {
+		return instanceWithHidden(engine, hidden, pointer.ToInt32(2))
 	}
 
 	tests := []struct {
@@ -161,10 +166,11 @@ func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
 			want:    []string{"spec.components[engine].storage.size"},
 		},
 		{
-			name:    "setting a size below the fallback shrinks",
+			// The volumes may hold an earlier release's fallback, so Sync
+			// compares against them instead (holdStorage).
+			name:    "setting a size where none was set is left to Sync",
 			old:     instance(nil, nil),
 			updated: instance(sized("10Gi"), nil),
-			want:    []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name:    "setting a size above the fallback grows",
@@ -183,6 +189,12 @@ func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
 			old:     instance(sized("30Gi"), sized("50Gi")),
 			updated: instance(sized("30Gi"), nil),
 			want:    []string{"spec.components[hidden].storage.size"},
+		},
+		{
+			// Turning them on again deletes the old volumes first.
+			name:    "hidden members switched off keep no volume to shrink",
+			old:     instanceWithHidden(sized("30Gi"), sized("50Gi"), nil),
+			updated: instance(sized("30Gi"), nil),
 		},
 	}
 

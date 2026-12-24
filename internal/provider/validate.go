@@ -86,6 +86,7 @@ func (p *PSMDBProvider) Validate(in controller.ValidationInput) controller.Valid
 	}
 	errs = append(errs, validateTLS(instance)...)
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
+	errs = append(errs, validateRequestsWithinLimits(instance.Spec.Components)...)
 
 	return controller.ValidationResult{Errors: errs}
 }
@@ -103,20 +104,24 @@ func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 			common.ComponentHidden,
 			common.ComponentConfigServer,
 		} {
-			updatedComponent, updatedOK := in.Spec.Components[name]
+			_, updatedOK := in.Spec.Components[name]
 			oldComponent, oldOK := old.Spec.Components[name]
-			if !updatedOK || !oldOK {
+			// Only a size the stored Instance sets is known here. An unset
+			// one may be the fallback of an earlier release, so the volumes
+			// themselves are compared at Sync (see holdStorage), which also
+			// accepts setting the size they hold.
+			if !updatedOK || !oldOK || !hasSize(oldComponent.Storage) {
 				continue
 			}
-			// Hidden members without a size of their own follow the
-			// engine's, which is checked already.
-			if name == common.ComponentHidden && !hasSize(updatedComponent.Storage) && !hasSize(oldComponent.Storage) {
+			// Hidden members switched off keep no volume to shrink: turning
+			// them on again deletes the old volumes first.
+			if name == common.ComponentHidden && (oldComponent.Replicas == nil || *oldComponent.Replicas <= 0) {
 				continue
 			}
-			// Compare the sizes the members get, so that unsetting a size
+			// Compare the size the members get, so that unsetting a size
 			// larger than the fallback counts as a shrink too.
 			updatedSize := dataVolumeSize(in.Spec.Components, name)
-			if updatedSize.Cmp(dataVolumeSize(old.Spec.Components, name)) >= 0 {
+			if updatedSize.Cmp(oldComponent.Storage.Size) >= 0 {
 				continue
 			}
 
@@ -245,30 +250,83 @@ func validateEngine(components map[string]corev1alpha1.ComponentSpec) field.Erro
 		))
 	}
 
-	errs = append(errs, validateLimits(path.Child("resources", "limits"), engine.Resources)...)
+	errs = append(errs, validateLimits(path.Child("resources"), engine.Resources, true)...)
 	errs = append(errs, validateService(path, engine.Service)...)
 
 	return errs
 }
 
-// validateLimits checks the engine's CPU and memory limits against the
-// provider's minimums. Unset resources get the provider's fallback, and
-// resources set without a limit ask for none, so only the limits set are
-// checked.
-func validateLimits(path *field.Path, resources *corev1.ResourceRequirements) field.ErrorList {
-	if resources == nil {
+// memoryLimitRequired explains why a data-bearing component that sets
+// resources must set a memory limit.
+const memoryLimitRequired = "required when resources is set: resources replaces the default limits as a whole, " +
+	"and mongod without a memory limit sizes its cache from the whole node; set resources to {} for no limits"
+
+// validateLimits checks the resources of a data-bearing component: the engine
+// or the config servers. Unset resources get the provider's fallback and {}
+// asks for no limits. Any other value replaces the fallback whole, so it must
+// carry a memory limit; the CPU limit stays optional. withMinimums also
+// checks the limits set against the provider's minimums.
+func validateLimits(path *field.Path, resources *corev1.ResourceRequirements, withMinimums bool) field.ErrorList {
+	if resources == nil || (len(resources.Limits) == 0 && len(resources.Requests) == 0) {
 		return nil
 	}
 
+	limitsPath := path.Child("limits")
 	var errs field.ErrorList
+	if _, ok := resources.Limits[corev1.ResourceMemory]; !ok {
+		errs = append(errs, field.Required(limitsPath.Key(string(corev1.ResourceMemory)), memoryLimitRequired))
+	}
+	if !withMinimums {
+		return errs
+	}
 	for _, limit := range minLimits {
 		if value, ok := resources.Limits[limit.name]; ok && value.Cmp(limit.min) < 0 {
-			errs = append(errs, field.Invalid(path.Key(string(limit.name)), value.String(),
+			errs = append(errs, field.Invalid(limitsPath.Key(string(limit.name)), value.String(),
 				"must be at least "+limit.min.String(),
 			))
 		}
 	}
 
+	return errs
+}
+
+// validateRequestsWithinLimits checks that no component requests more CPU or
+// memory than it is limited to, which Kubernetes would refuse for every pod.
+// Hidden members are checked with what they take from the engine.
+func validateRequestsWithinLimits(components map[string]corev1alpha1.ComponentSpec) field.ErrorList {
+	var errs field.ErrorList
+	for _, name := range []string{
+		common.ComponentEngine,
+		common.ComponentHidden,
+		common.ComponentConfigServer,
+		common.ComponentProxy,
+		common.ComponentBackupAgent,
+	} {
+		component, ok := components[name]
+		if !ok {
+			continue
+		}
+		resources := component.Resources
+		if name == common.ComponentHidden {
+			if component.Replicas == nil || *component.Replicas <= 0 {
+				continue
+			}
+			resources = hiddenResources(engineResources(components[common.ComponentEngine]), resources)
+		}
+		if resources == nil {
+			continue
+		}
+		path := componentsPath.Key(name).Child("resources", "requests")
+		for _, resourceName := range []corev1.ResourceName{corev1.ResourceCPU, corev1.ResourceMemory} {
+			request, hasRequest := resources.Requests[resourceName]
+			limit, hasLimit := resources.Limits[resourceName]
+			if hasRequest && hasLimit && request.Cmp(limit) > 0 {
+				errs = append(errs, field.Invalid(path.Key(string(resourceName)), request.String(),
+					fmt.Sprintf("must not exceed the %s limit (%s)", resourceName, limit.String()),
+				))
+			}
+		}
+	}
 	return errs
 }
 
@@ -335,6 +393,7 @@ func validateShardedTopology(components map[string]corev1alpha1.ComponentSpec) f
 		))
 	}
 
+	errs = append(errs, validateLimits(componentsPath.Key(common.ComponentConfigServer).Child("resources"), cfgSrv.Resources, false)...)
 	errs = append(errs, validateService(componentsPath.Key(common.ComponentProxy), components[common.ComponentProxy].Service)...)
 
 	return errs

@@ -196,12 +196,96 @@ func TestValidate(t *testing.T) {
 			}),
 		},
 		{
-			name:    "engine limits too small",
+			name:    "engine limits too small or missing",
 			fixture: replicaSetFixture,
 			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
 				c.Resources.Limits = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}
 			}),
-			want: []string{"spec.components[engine].resources.limits[cpu]"},
+			want: []string{
+				"spec.components[engine].resources.limits[memory]",
+				"spec.components[engine].resources.limits[cpu]",
+			},
+		},
+		{
+			// resources replaces the default whole, so requests alone would
+			// leave mongod without a memory limit.
+			name:    "engine requests without a memory limit",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+				}
+			}),
+			want: []string{"spec.components[engine].resources.limits[memory]"},
+		},
+		{
+			name:    "engine with a memory limit only",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
+				}
+			}),
+		},
+		{
+			name:    "config server CPU limit without a memory limit",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+				}
+			}),
+			want: []string{"spec.components[configServer].resources.limits[memory]"},
+		},
+		{
+			name:    "config server without limits",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{}
+			}),
+		},
+		{
+			// mongos holds no data: its memory limit stays optional.
+			name:    "mongos CPU limit only",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+				}
+			}),
+		},
+		{
+			name:    "engine requests above limits",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources.Requests = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")}
+			}),
+			want: []string{"spec.components[engine].resources.requests[memory]"},
+		},
+		{
+			name:    "mongos requests above limits",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+				}
+			}),
+			want: []string{"spec.components[proxy].resources.requests[cpu]"},
+		},
+		{
+			// Hidden members take the limits they leave unset from the engine.
+			name:    "hidden requests above the engine's limits",
+			fixture: replicaSetFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+					Replicas: pointer.ToInt32(2),
+					Resources: &corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
+					},
+				}
+			},
+			want: []string{"spec.components[hidden].resources.requests[memory]"},
 		},
 		{
 			name:    "unsupported engine service type",

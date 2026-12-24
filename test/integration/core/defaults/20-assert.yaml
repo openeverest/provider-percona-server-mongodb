@@ -19,3 +19,14 @@ spec:
           resources:
             requests:
               storage: 25Gi
+      affinity:
+        (antiAffinityTopologyKey == null): true
+        advanced:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 1
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: test-psmdb-minimal-rs

@@ -81,8 +81,18 @@ spec:
         cpu: 500m
         memory: 2G
     size: 3
+    # The default scheduling policy: one pod per node preferred.
     affinity:
-      antiAffinityTopologyKey: kubernetes.io/hostname
+      (antiAffinityTopologyKey == null): true
+      advanced:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: test-psmdb-cluster
     (topologySpreadConstraints == null): true
     labels:
       core.openeverest.io/component: engine

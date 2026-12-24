@@ -31,7 +31,6 @@ import (
 	"github.com/percona/percona-server-mongodb-operator/pkg/util/numstr"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -185,38 +184,16 @@ func buildBackupSpec(c *controller.Context) (psmdbv1.BackupSpec, error) {
 	return bs, nil
 }
 
+// defaultBackupAgentResources are the resources of the backup-agent sidecar
+// whose backupAgent component sets none: the minimum PBM needs to run
+// reliably. Frozen like the other defaults (see defaultEngineResources).
+var defaultBackupAgentResources = limits("300m", "1G")
+
 // backupAgentResources returns the backup-agent sidecar's resources. The
-// defaults (1G memory, 300m CPU) are the minimum PBM needs to run reliably;
-// the Instance's backupAgent component can override CPU and/or memory
-// (limits and requests) individually, matching mongodResources' merge style.
+// group is atomic like the others: {} asks for no limits, and a partial one
+// is never completed from the default.
 func backupAgentResources(resources *corev1.ResourceRequirements) corev1.ResourceRequirements {
-	out := corev1.ResourceRequirements{
-		Limits: corev1.ResourceList{
-			corev1.ResourceMemory: resource.MustParse("1G"),
-			corev1.ResourceCPU:    resource.MustParse("300m"),
-		},
-	}
-	if resources == nil {
-		return out
-	}
-	if resources.Limits != nil {
-		if !resources.Limits.Cpu().IsZero() {
-			out.Limits[corev1.ResourceCPU] = *resources.Limits.Cpu()
-		}
-		if !resources.Limits.Memory().IsZero() {
-			out.Limits[corev1.ResourceMemory] = *resources.Limits.Memory()
-		}
-	}
-	if resources.Requests != nil {
-		out.Requests = corev1.ResourceList{}
-		if !resources.Requests.Cpu().IsZero() {
-			out.Requests[corev1.ResourceCPU] = *resources.Requests.Cpu()
-		}
-		if !resources.Requests.Memory().IsZero() {
-			out.Requests[corev1.ResourceMemory] = *resources.Requests.Memory()
-		}
-	}
-	return out
+	return mongodResources(resourcesOrDefault(resources, defaultBackupAgentResources))
 }
 
 // =============================================================================

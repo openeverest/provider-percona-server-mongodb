@@ -136,6 +136,8 @@ openeverest:
 # Each preset must have 'name', 'enabled', and 'spec' fields.
 # The 'spec' field contains the full ClusterInstancePresetSpec.
 # Note: The provider shortName will be automatically added to each preset name.
+# A pod anti-affinity term without a labelSelector, like the ones below,
+# selects the pods of its own component.
 presets:
     - name: replicaset
       enabled: true

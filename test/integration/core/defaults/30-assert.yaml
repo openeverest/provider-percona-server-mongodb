@@ -1,6 +1,7 @@
 # The GA values of spec 015, section 4.13: 2 shards of 3 members of 1 CPU /
 # 4Gi with 25Gi of storage, 3 config servers of 1 CPU / 2Gi with 25Gi, and 3
-# mongos of 1 CPU / 2Gi exposed as ClusterIP.
+# mongos of 1 CPU / 2Gi exposed as ClusterIP, each one pod per node
+# preferred.
 apiVersion: psmdb.percona.com/v1
 kind: PerconaServerMongoDB
 metadata:
@@ -22,6 +23,17 @@ spec:
             storage: 25Gi
     expose:
       enabled: false
+    affinity:
+      (antiAffinityTopologyKey == null): true
+      advanced:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: test-psmdb-minimal-sh
   - name: rs1
     size: 3
     resources:
@@ -36,6 +48,17 @@ spec:
             storage: 25Gi
     expose:
       enabled: false
+    affinity:
+      (antiAffinityTopologyKey == null): true
+      advanced:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: test-psmdb-minimal-sh
   sharding:
     enabled: true
     configsvrReplSet:
@@ -50,6 +73,17 @@ spec:
           resources:
             requests:
               storage: 25Gi
+      affinity:
+        (antiAffinityTopologyKey == null): true
+        advanced:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 1
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: test-psmdb-minimal-sh
     mongos:
       size: 3
       resources:
@@ -59,3 +93,14 @@ spec:
         (requests == null): true
       expose:
         type: ClusterIP
+      affinity:
+        (antiAffinityTopologyKey == null): true
+        advanced:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 1
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: test-psmdb-minimal-sh
