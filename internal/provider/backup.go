@@ -19,8 +19,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,10 +73,32 @@ const (
 	// later failure on a different UID is reported as failed.
 	psmdbRestoreMetaRetryAnnotation = "psmdb.openeverest.io/restore-meta-retry"
 
+	// externalBackupResyncAnnotation tracks a PBM resync of the storage that
+	// holds an external backup, requested before the operator restore is
+	// created. A restore resets PBM's backup list to the restored snapshot,
+	// which does not contain a backup that lives under another prefix. The
+	// value is "pending/<unix>" while that resync is in flight and "done"
+	// once it has finished.
+	externalBackupResyncAnnotation = "psmdb.openeverest.io/external-backup-resync"
+
+	externalResyncPendingPrefix = "pending/"
+	externalResyncDone          = "done"
+
 	// backupClassName is the BackupClass the provider ships, defined in
 	// definition/backupclasses.
 	backupClassName = "percona-backup-mongodb"
 )
+
+// externalResyncSettle is how long to keep waiting after requesting a resync
+// before treating a cluster with no resync annotation as finished. The
+// operator may not have observed the request yet.
+var externalResyncSettle = 5 * time.Second
+
+// externalResyncStuck is how long percona.com/resync-in-progress may stay set
+// after the request before it is treated as the operator's WaitForResync
+// missing a resync that already finished. That wait gives up after 30s and
+// leaves the annotation behind.
+var externalResyncStuck = 45 * time.Second
 
 // =============================================================================
 // BACKUP SPEC — complete engine configuration built at Sync time
@@ -669,6 +693,16 @@ func buildPSMDBStorages(
 			out[s.Name()] = held
 		}
 	}
+	extra, err := externalRestoreStorages(c)
+	if err != nil {
+		return nil, err
+	}
+	for name, spec := range extra {
+		if _, exists := out[name]; exists || backupPrefixCovered(out, storagePrefix(spec)) {
+			continue
+		}
+		out[name] = spec
+	}
 	return out, nil
 }
 
@@ -903,6 +937,11 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 		if externalSource == nil {
 			return exec, nil
 		}
+		// A previous restore resets PBM's backup list. Load this backup's
+		// prefix back into that list before the operator validates it.
+		if exec, wait, err := resyncExternalBackup(c, restore, externalSource); err != nil || wait {
+			return exec, err
+		}
 
 	case backupv1alpha1.BackupOriginTypeInstance:
 		// Detect cross-cluster restores. When the source Backup was produced by a
@@ -1124,11 +1163,7 @@ func buildExternalBackupSource(
 		return nil, controller.RestoreExecutionStatus{}, fmt.Errorf("get BackupStorage: %w", err)
 	}
 
-	key := path.Join(bs.Spec.Location.ObjectStore.Prefix, strings.Trim(external.Path, "/"))
-	var prefix string
-	if i := strings.LastIndex(key, "/"); i >= 0 {
-		prefix = key[:i]
-	}
+	key, prefix := externalBackupObjectPrefix(bs, external.Path)
 
 	spec, err := psmdbStorage(c, bs, prefix)
 	if err != nil {
@@ -1158,6 +1193,231 @@ func buildExternalBackupSource(
 		source.S3 = &spec.S3
 	}
 	return source, controller.RestoreExecutionStatus{}, nil
+}
+
+// externalBackupObjectPrefix is the object key of an external backup and the
+// directory PBM lists to find it. The last path segment is the backup name,
+// not part of the storage prefix.
+func externalBackupObjectPrefix(bs *backupv1alpha1.BackupStorage, objectPath string) (key, prefix string) {
+	key = path.Join(bs.Spec.Location.ObjectStore.Prefix, strings.Trim(objectPath, "/"))
+	prefix = key
+	if slash := strings.LastIndex(key, "/"); slash >= 0 {
+		prefix = key[:slash]
+	}
+	return key, prefix
+}
+
+// resyncExternalBackup registers the external backup's object prefix on the
+// cluster and asks the operator to resync PBM before the restore is created.
+//
+// A restore resets PBM's backup list to the restored snapshot. Operator 1.24.0
+// would resync when that list has no such backup, but the not-found error is
+// wrapped so errors.Is does not match and the restore fails instead. wait is
+// true until that resync has finished; the caller must not create the operator
+// restore before then, or the operator fails it first.
+func resyncExternalBackup(
+	c *controller.Context,
+	restore *backupv1alpha1.Restore,
+	source *psmdbv1.PerconaServerMongoDBBackupStatus,
+) (controller.RestoreExecutionStatus, bool, error) {
+	spec, ok := backupStorageFromSource(source)
+	if !ok {
+		return controller.RestoreExecutionStatus{
+			State:   backupv1alpha1.RestoreStateFailed,
+			Message: "External backup source has no S3 or Minio storage",
+		}, true, nil
+	}
+	spec.Main = false
+
+	if restore.Annotations[externalBackupResyncAnnotation] == externalResyncDone {
+		return controller.RestoreExecutionStatus{}, false, nil
+	}
+
+	psmdb := &psmdbv1.PerconaServerMongoDB{}
+	if err := c.Get(psmdb, c.Name()); err != nil {
+		if apierrors.IsNotFound(err) {
+			return controller.RestoreExecutionStatus{
+				State:   backupv1alpha1.RestoreStatePending,
+				Message: "Waiting for PerconaServerMongoDB cluster to exist",
+			}, true, nil
+		}
+		return controller.RestoreExecutionStatus{}, false, fmt.Errorf("get PSMDB: %w", err)
+	}
+
+	waiting := controller.RestoreExecutionStatus{
+		State:   backupv1alpha1.RestoreStatePending,
+		Message: "Waiting for PBM to resync backup metadata",
+	}
+	requestedAt, pending := externalResyncRequestedAt(restore.Annotations[externalBackupResyncAnnotation])
+	if !pending {
+		if err := requestExternalBackupResync(c, psmdb, spec); err != nil {
+			return controller.RestoreExecutionStatus{}, false, err
+		}
+		value := externalResyncPendingPrefix + strconv.FormatInt(time.Now().Unix(), 10)
+		if err := setExternalResyncAnnotation(c, restore, value); err != nil {
+			return controller.RestoreExecutionStatus{}, false, err
+		}
+		return waiting, true, nil
+	}
+
+	switch {
+	case psmdb.PBMResyncNeeded():
+		return waiting, true, nil
+	case psmdb.PBMResyncInProgress() && time.Since(requestedAt) < externalResyncStuck:
+		return waiting, true, nil
+	case !psmdb.PBMResyncInProgress() && time.Since(requestedAt) < externalResyncSettle:
+		return waiting, true, nil
+	}
+	if psmdb.PBMResyncInProgress() {
+		if err := clearClusterAnnotation(c, psmdb, psmdbv1.AnnotationResyncInProgress); err != nil {
+			return controller.RestoreExecutionStatus{}, false, err
+		}
+	}
+	if err := setExternalResyncAnnotation(c, restore, externalResyncDone); err != nil {
+		return controller.RestoreExecutionStatus{}, false, err
+	}
+	return controller.RestoreExecutionStatus{}, false, nil
+}
+
+// requestExternalBackupResync adds the external prefix as a non-main storage,
+// when no registered storage already lists it, and sets percona.com/resync-pbm.
+// The operator resyncs every profile only after that annotation is set; adding
+// the storage alone does not.
+func requestExternalBackupResync(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB, spec psmdbv1.BackupStorageSpec) error {
+	original := psmdb.DeepCopy()
+	if psmdb.Spec.Backup.Storages == nil {
+		psmdb.Spec.Backup.Storages = map[string]psmdbv1.BackupStorageSpec{}
+	}
+	prefix := storagePrefix(spec)
+	if !backupPrefixCovered(psmdb.Spec.Backup.Storages, prefix) {
+		name := externalBackupStorageName(prefix)
+		if _, exists := psmdb.Spec.Backup.Storages[name]; !exists {
+			psmdb.Spec.Backup.Storages[name] = spec
+		}
+	}
+	if !psmdb.PBMResyncNeeded() && !psmdb.PBMResyncInProgress() {
+		if psmdb.Annotations == nil {
+			psmdb.Annotations = map[string]string{}
+		}
+		psmdb.Annotations[psmdbv1.AnnotationResyncPBM] = "true"
+	}
+	if err := c.Client().Patch(c.Context(), psmdb, client.MergeFrom(original)); err != nil {
+		return fmt.Errorf("request PBM resync: %w", err)
+	}
+	return nil
+}
+
+func clearClusterAnnotation(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB, key string) error {
+	original := psmdb.DeepCopy()
+	delete(psmdb.Annotations, key)
+	if err := c.Client().Patch(c.Context(), psmdb, client.MergeFrom(original)); err != nil {
+		return fmt.Errorf("clear cluster annotation %s: %w", key, err)
+	}
+	return nil
+}
+
+func setExternalResyncAnnotation(c *controller.Context, restore *backupv1alpha1.Restore, value string) error {
+	if restore.Annotations == nil {
+		restore.Annotations = map[string]string{}
+	}
+	restore.Annotations[externalBackupResyncAnnotation] = value
+	if err := c.Client().Update(c.Context(), restore); err != nil {
+		return fmt.Errorf("record external backup resync: %w", err)
+	}
+	return nil
+}
+
+func externalResyncRequestedAt(value string) (time.Time, bool) {
+	raw, ok := strings.CutPrefix(value, externalResyncPendingPrefix)
+	if !ok {
+		return time.Time{}, false
+	}
+	sec, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Unix(sec, 0), true
+}
+
+// externalBackupStorageName is a stable engine storage name for an object
+// prefix that is not already one of the Instance's storages.
+func externalBackupStorageName(prefix string) string {
+	hash := fnv.New64a()
+	_, _ = hash.Write([]byte(prefix))
+	return "ext-" + strconv.FormatUint(hash.Sum64(), 16)
+}
+
+func backupStorageFromSource(source *psmdbv1.PerconaServerMongoDBBackupStatus) (psmdbv1.BackupStorageSpec, bool) {
+	switch {
+	case source != nil && source.S3 != nil:
+		return psmdbv1.BackupStorageSpec{Type: psmdbv1.BackupStorageS3, S3: *source.S3}, true
+	case source != nil && source.Minio != nil:
+		return psmdbv1.BackupStorageSpec{Type: psmdbv1.BackupStorageMinio, Minio: *source.Minio}, true
+	default:
+		return psmdbv1.BackupStorageSpec{}, false
+	}
+}
+
+func storagePrefix(spec psmdbv1.BackupStorageSpec) string {
+	if spec.Type == psmdbv1.BackupStorageMinio {
+		return spec.Minio.Prefix
+	}
+	return spec.S3.Prefix
+}
+
+func backupPrefixCovered(storages map[string]psmdbv1.BackupStorageSpec, prefix string) bool {
+	for _, spec := range storages {
+		if storagePrefix(spec) == prefix {
+			return true
+		}
+	}
+	return false
+}
+
+// externalRestoreStorages renders a non-main engine storage for every External
+// Backup a Restore of this Instance reads, so the next cluster apply keeps the
+// prefix a resync has to list.
+func externalRestoreStorages(c *controller.Context) (map[string]psmdbv1.BackupStorageSpec, error) {
+	list := &backupv1alpha1.RestoreList{}
+	if err := c.List(list, client.InNamespace(c.Namespace())); err != nil {
+		return nil, fmt.Errorf("list restores: %w", err)
+	}
+	out := map[string]psmdbv1.BackupStorageSpec{}
+	for i := range list.Items {
+		restore := &list.Items[i]
+		if restore.Spec.InstanceRef.Name != c.Name() || !restore.DeletionTimestamp.IsZero() {
+			continue
+		}
+		ref := restore.Spec.DataSource.Backup
+		if restore.Spec.DataSource.Type != backupv1alpha1.DataSourceTypeBackup || ref == nil || ref.BackupRef.Name == "" {
+			continue
+		}
+		backup := &backupv1alpha1.Backup{}
+		if err := c.Get(backup, ref.BackupRef.Name); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("get backup %q: %w", ref.BackupRef.Name, err)
+		}
+		if backup.Spec.Origin.Type != backupv1alpha1.BackupOriginTypeExternal || backup.Spec.Origin.External == nil {
+			continue
+		}
+		bs, err := c.BackupStorage(backup.Spec.StorageRef.Name)
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("get BackupStorage %q: %w", backup.Spec.StorageRef.Name, err)
+		}
+		_, prefix := externalBackupObjectPrefix(bs, backup.Spec.Origin.External.Path)
+		spec, err := psmdbStorage(c, bs, prefix)
+		if err != nil {
+			continue
+		}
+		spec.Main = false
+		out[externalBackupStorageName(prefix)] = spec
+	}
+	return out, nil
 }
 
 // resolveRestoreSource translates the Restore's data source into the operator
