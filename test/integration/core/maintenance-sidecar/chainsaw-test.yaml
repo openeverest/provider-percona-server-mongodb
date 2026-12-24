@@ -11,17 +11,25 @@ spec:
     replica set has three members). Approving the action's token applies it.
   catch:
     - script:
-        content: kubectl -n $NAMESPACE get instance,psmdb -o yaml
+        content: kubectl -n "$NAMESPACE" get instance,psmdb,statefulset,pod -o yaml
     - podLogs:
         namespace: provider-system
         selector: app.kubernetes.io/name=provider-percona-server-mongodb
         tail: 100
   steps:
-    # The PSMDB operator is not needed, but its deployment must exist.
+    # The operator deployment must exist for version discovery. The integration
+    # environment normally scales it down, but a Helm deployment may be live.
     - name: setup
       try:
         - script:
             content: |
+              set -e
+              deployments=$(kubectl -n provider-system get deployments -o jsonpath='{range .items[*]}{.spec.replicas}{" "}{range .spec.template.spec.containers[*]}{.image}{" "}{end}{"\n"}{end}')
+              mode=simulated
+              if printf '%s\n' "$deployments" | grep -Eq '^[1-9][0-9]* .*percona/percona-server-mongodb-operator(:|@)'; then
+                mode=live
+              fi
+              kubectl -n "$NAMESPACE" create configmap maintenance-sidecar-test --from-literal=operator-mode="$mode"
               curl -fsSL "https://raw.githubusercontent.com/percona/percona-server-mongodb-operator/v${PSMDB_OPERATOR_VERSION:-1.21.1}/deploy/operator.yaml" \
                 | sed 's/replicas: [0-9]/replicas: 0/g' | kubectl apply -n $NAMESPACE -f -
 
@@ -31,15 +39,37 @@ spec:
             file: 10-create-cluster.yaml
         - assert:
             file: 10-assert.yaml
+      cleanup:
+        - script:
+            timeout: 18m
+            content: |
+              set -e
+              mode=$(kubectl -n "$NAMESPACE" get configmap maintenance-sidecar-test -o jsonpath='{.data.operator-mode}')
+              kubectl -n "$NAMESPACE" delete instance/psmdb-maint-sidecar --ignore-not-found --wait=false
+              if [ "$mode" = simulated ]; then
+                kubectl -n "$NAMESPACE" delete psmdb/psmdb-maint-sidecar --ignore-not-found --wait=false
+                if [ -n "$(kubectl -n "$NAMESPACE" get psmdb/psmdb-maint-sidecar --ignore-not-found -o name)" ]; then
+                  kubectl -n "$NAMESPACE" patch psmdb/psmdb-maint-sidecar --type=merge -p '{"metadata":{"finalizers":null}}' || \
+                    test -z "$(kubectl -n "$NAMESPACE" get psmdb/psmdb-maint-sidecar --ignore-not-found -o name)"
+                fi
+              fi
+              kubectl -n "$NAMESPACE" wait --for=delete instance/psmdb-maint-sidecar --timeout=8m
+              kubectl -n "$NAMESPACE" wait --for=delete psmdb/psmdb-maint-sidecar --timeout=8m
 
     - name: cluster-ready
       try:
         - script:
             content: |
-              generation=$(kubectl get psmdb/psmdb-maint-sidecar -n $NAMESPACE -o jsonpath='{.metadata.generation}')
-              kubectl patch psmdb/psmdb-maint-sidecar --subresource status -n $NAMESPACE --type=merge \
-                -p '{"status":{"state":"ready","observedGeneration":'"${generation}"',"size":3,"ready":3,"host":"psmdb-maint-sidecar-host","replsets":{"rs0":{"initialized":true,"size":3,"ready":3,"status":"ready"}}}}'
+              set -e
+              mode=$(kubectl -n "$NAMESPACE" get configmap maintenance-sidecar-test -o jsonpath='{.data.operator-mode}')
+              if [ "$mode" = simulated ]; then
+                kubectl -n "$NAMESPACE" apply -f 11-cluster-ready.yaml
+                generation=$(kubectl get psmdb/psmdb-maint-sidecar -n "$NAMESPACE" -o jsonpath='{.metadata.generation}')
+                kubectl patch psmdb/psmdb-maint-sidecar --subresource status -n "$NAMESPACE" --type=merge \
+                  -p '{"status":{"state":"ready","observedGeneration":'"${generation}"',"size":3,"ready":3,"host":"psmdb-maint-sidecar-host","replsets":{"rs0":{"initialized":true,"size":3,"ready":3,"status":"ready","members":{"psmdb-maint-sidecar-rs0-0":{"name":"psmdb-maint-sidecar-rs0-0:27017","state":1,"stateStr":"PRIMARY"}}}}}}'
+              fi
         - assert:
+            timeout: 15m
             file: 11-assert.yaml
 
     # Simulate a provider upgrade: the running exporter is older than the
@@ -48,12 +78,17 @@ spec:
       try:
         - script:
             content: |
+              set -e
               kubectl -n $NAMESPACE patch psmdb/psmdb-maint-sidecar --type=json \
                 -p '[{"op":"replace","path":"/spec/replsets/0/sidecars/0/image","value":"percona/mongodb_exporter:0.50.0"}]'
-              generation=$(kubectl get psmdb/psmdb-maint-sidecar -n $NAMESPACE -o jsonpath='{.metadata.generation}')
-              kubectl patch psmdb/psmdb-maint-sidecar --subresource status -n $NAMESPACE --type=merge \
-                -p '{"status":{"observedGeneration":'"${generation}"'}}'
+              mode=$(kubectl -n "$NAMESPACE" get configmap maintenance-sidecar-test -o jsonpath='{.data.operator-mode}')
+              if [ "$mode" = simulated ]; then
+                generation=$(kubectl get psmdb/psmdb-maint-sidecar -n "$NAMESPACE" -o jsonpath='{.metadata.generation}')
+                kubectl patch psmdb/psmdb-maint-sidecar --subresource status -n "$NAMESPACE" --type=merge \
+                  -p '{"status":{"observedGeneration":'"${generation}"'}}'
+              fi
         - assert:
+            timeout: 15m
             file: 20-assert.yaml
 
     - name: approve-and-apply
@@ -67,17 +102,4 @@ spec:
         - assert:
             file: 30-assert.yaml
 
-    - name: delete-cluster
-      try:
-        - script:
-            content: |
-              kubectl -n $NAMESPACE delete in/psmdb-maint-sidecar psmdb/psmdb-maint-sidecar --wait=false && sleep 5
-              # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
-              kubectl -n $NAMESPACE patch psmdb/psmdb-maint-sidecar -p '{"metadata":{"finalizers":null}}' --type merge
-        - wait:
-            apiVersion: core.openeverest.io/v1alpha1
-            kind: Instance
-            name: psmdb-maint-sidecar
-            for:
-              deletion: {}
 

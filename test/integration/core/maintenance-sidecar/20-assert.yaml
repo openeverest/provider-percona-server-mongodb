@@ -25,7 +25,7 @@ status:
     - description: update the mongodb_exporter image to percona/mongodb_exporter:0.53.0
       severity: RollingRestart
   (pendingMaintenance[0].approvalToken != ''): true
-  (conditions[?type == 'MaintenancePending'])[0]:
+  (conditions[?type == 'MaintenancePending'] | [0]):
     status: "True"
     reason: AwaitingApproval
 
