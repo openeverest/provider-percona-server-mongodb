@@ -65,6 +65,12 @@ const (
 	// operator's internal naming package).
 	psmdbBackupAncestorLabel = "percona.com/backup-ancestor"
 
+	// psmdbRestoreMetaRetryAnnotation records the UID of a
+	// PerconaServerMongoDBRestore that failed because the operator missed a
+	// PBM storage resync. That restore is deleted and created once more; a
+	// later failure on a different UID is reported as failed.
+	psmdbRestoreMetaRetryAnnotation = "psmdb.openeverest.io/restore-meta-retry"
+
 	// backupClassName is the BackupClass the provider ships, defined in
 	// definition/backupclasses.
 	backupClassName = "percona-backup-mongodb"
@@ -934,6 +940,14 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 		},
 	}
 
+	if err := c.Get(psmdbRestore, restore.Name); err != nil {
+		if !apierrors.IsNotFound(err) {
+			return controller.RestoreExecutionStatus{}, fmt.Errorf("get PSMDB restore: %w", err)
+		}
+	} else if exec, retrying, err := recreateRestoreAfterMissedResync(c, restore, psmdbRestore); err != nil || retrying {
+		return exec, err
+	}
+
 	if _, err := controllerutil.CreateOrUpdate(c.Context(), c.Client(), psmdbRestore, func() error {
 		psmdbRestore.Spec.ClusterName = c.Name()
 		switch {
@@ -1001,6 +1015,68 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 		out.State = backupv1alpha1.RestoreStatePending
 	}
 	return out, nil
+}
+
+// recreateRestoreAfterMissedResync replaces a PerconaServerMongoDBRestore that
+// ended in Error because psmdb-operator missed a PBM storage resync.
+//
+// WaitForResync only notices a resync by polling its PBM lock. A resync that
+// takes the lock and releases it between polls is never seen, so the operator
+// waits out its deadline and marks the restore Error even though PBM has
+// already loaded the backup metadata. The operator does not retry a restore
+// in Error, so the provider deletes it and creates it again on the next
+// reconcile. The second attempt validates without another resync.
+//
+// The replacement happens once, tracked by the UID stored on the Restore.
+// retrying is true when this call deleted the restore or is waiting for that
+// delete to finish; the caller must not create a replacement until the object
+// is gone.
+func recreateRestoreAfterMissedResync(
+	c *controller.Context,
+	restore *backupv1alpha1.Restore,
+	psmdbRestore *psmdbv1.PerconaServerMongoDBRestore,
+) (controller.RestoreExecutionStatus, bool, error) {
+	if psmdbRestore.Status.State != psmdbv1.RestoreStateError || !missedBackupMetaResync(psmdbRestore.Status.Error) {
+		return controller.RestoreExecutionStatus{}, false, nil
+	}
+	replaced := ""
+	if restore.Annotations != nil {
+		replaced = restore.Annotations[psmdbRestoreMetaRetryAnnotation]
+	}
+	uid := string(psmdbRestore.UID)
+	if replaced != "" && replaced != uid {
+		return controller.RestoreExecutionStatus{}, false, nil
+	}
+
+	if replaced != uid {
+		if restore.Annotations == nil {
+			restore.Annotations = map[string]string{}
+		}
+		restore.Annotations[psmdbRestoreMetaRetryAnnotation] = uid
+		if err := c.Client().Update(c.Context(), restore); err != nil {
+			return controller.RestoreExecutionStatus{}, false, fmt.Errorf("record restore resync retry: %w", err)
+		}
+	}
+	if psmdbRestore.DeletionTimestamp.IsZero() {
+		if err := c.Delete(psmdbRestore); err != nil {
+			return controller.RestoreExecutionStatus{}, false, fmt.Errorf("delete PSMDB restore for resync retry: %w", err)
+		}
+	}
+	return controller.RestoreExecutionStatus{
+		State: backupv1alpha1.RestoreStatePending,
+		Message: "Recreating the restore after the operator missed a PBM storage resync " +
+			"that already loaded the backup metadata",
+	}, true, nil
+}
+
+// missedBackupMetaResync reports the operator errors produced when a PBM
+// resync finishes before WaitForResync observes its lock. The status text is
+// the wait deadline; "get backup meta: not found" is the validation error the
+// same race surfaces when the operator gives up before reading the metadata
+// the resync just wrote.
+func missedBackupMetaResync(statusError string) bool {
+	return strings.Contains(statusError, "get backup meta: not found") ||
+		strings.Contains(statusError, "resync is not started until deadline")
 }
 
 // applyRestoreParams copies the user-chosen selective-restore options and

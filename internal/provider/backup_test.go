@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -1446,4 +1447,94 @@ func TestBuildExternalBackupSource(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
+	const failedUID = "failed-uid"
+	source := &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "src", Namespace: "ns"},
+		Spec: backupv1alpha1.BackupSpec{
+			Origin: backupv1alpha1.BackupOrigin{
+				Type:        backupv1alpha1.BackupOriginTypeInstance,
+				InstanceRef: &commonv1alpha1.ObjectRef{Name: "db"},
+			},
+		},
+	}
+	newRestore := func() *backupv1alpha1.Restore {
+		return &backupv1alpha1.Restore{
+			ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
+			Spec: backupv1alpha1.RestoreSpec{
+				InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
+				DataSource: backupv1alpha1.DataSource{
+					Type:   backupv1alpha1.DataSourceTypeBackup,
+					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "src"}},
+				},
+			},
+		}
+	}
+	failedRestore := func(uid, statusError string) *psmdbv1.PerconaServerMongoDBRestore {
+		return &psmdbv1.PerconaServerMongoDBRestore{
+			ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns", UID: types.UID(uid)},
+			Status: psmdbv1.PerconaServerMongoDBRestoreStatus{
+				State: psmdbv1.RestoreStateError,
+				Error: statusError,
+			},
+		}
+	}
+
+	t.Run("a missed resync is replaced once", func(t *testing.T) {
+		restore := newRestore()
+		c := backupTestContext(t, testBackupInstance(), source, restore, failedRestore(failedUID,
+			"resync storage: start profile resync: wait for resync: wait for resync to start: resync is not started until deadline"))
+
+		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
+		require.NoError(t, err)
+		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Equal(t, failedUID, restore.Annotations[psmdbRestoreMetaRetryAnnotation])
+		assert.True(t, apierrors.IsNotFound(c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)))
+
+		exec, err = (&PSMDBProvider{}).SyncRestore(c, restore)
+		require.NoError(t, err)
+		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		got := &psmdbv1.PerconaServerMongoDBRestore{}
+		require.NoError(t, c.Get(got, restore.Name))
+		assert.Equal(t, "src", got.Spec.BackupName)
+		assert.NotEqual(t, failedUID, string(got.UID))
+	})
+
+	t.Run("backup metadata not found is replaced once", func(t *testing.T) {
+		restore := newRestore()
+		c := backupTestContext(t, testBackupInstance(), source, restore, failedRestore("meta-uid",
+			"failed to validate backup: validate backup in metadata: get backup meta: not found"))
+
+		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
+		require.NoError(t, err)
+		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.True(t, apierrors.IsNotFound(c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)))
+	})
+
+	t.Run("a second failure is reported", func(t *testing.T) {
+		restore := newRestore()
+		restore.Annotations = map[string]string{psmdbRestoreMetaRetryAnnotation: failedUID}
+		c := backupTestContext(t, testBackupInstance(), source, restore, failedRestore("second-uid",
+			"failed to validate backup: validate backup in metadata: get backup meta: not found"))
+
+		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
+		require.NoError(t, err)
+		assert.Equal(t, backupv1alpha1.RestoreStateFailed, exec.State)
+		assert.Contains(t, exec.Message, "get backup meta: not found")
+		require.NoError(t, c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name))
+	})
+
+	t.Run("another error is not replaced", func(t *testing.T) {
+		restore := newRestore()
+		c := backupTestContext(t, testBackupInstance(), source, restore, failedRestore(failedUID, "cluster is not ready"))
+
+		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
+		require.NoError(t, err)
+		assert.Equal(t, backupv1alpha1.RestoreStateFailed, exec.State)
+		assert.Equal(t, "cluster is not ready", exec.Message)
+		assert.Empty(t, restore.Annotations)
+		require.NoError(t, c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name))
+	})
 }
