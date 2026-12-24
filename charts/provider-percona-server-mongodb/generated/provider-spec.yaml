@@ -1085,6 +1085,7 @@ spec:
               dataSource:
                 provider: storageClasses
               fieldParams:
+                helperText: Leave empty for the cluster's default storage class.
                 label: Storage class
                 modes:
                   edit:
@@ -1475,6 +1476,7 @@ spec:
                       dataSource:
                         provider: storageClasses
                       fieldParams:
+                        helperText: Leave empty for the cluster's default storage class.
                         label: Storage class
                         modes:
                           edit:
@@ -1483,8 +1485,6 @@ spec:
                             disabled: true
                       path: spec.components.configServer.storage.storageClass
                       uiType: select
-                      validation:
-                        required: true
                   componentsOrder:
                     - numberOfConfigServers
                     - configServersResources
@@ -1584,6 +1584,7 @@ spec:
                       dataSource:
                         provider: storageClasses
                       fieldParams:
+                        helperText: Leave empty for the cluster's default storage class.
                         label: Storage class
                         modes:
                           edit:

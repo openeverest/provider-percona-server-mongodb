@@ -671,9 +671,11 @@ func TestDefaultSourcesAgree(t *testing.T) {
 
 			t.Run("uiSchema requires no field that may be absent", func(t *testing.T) {
 				for _, path := range uiRequired(t, topology) {
-					// Absent resources ask for no limits; absent hidden
+					// Absent resources ask for no limits, an absent storage
+					// class is the cluster's default, and absent hidden
 					// storage follows the engine.
-					assert.False(t, strings.Contains(path, ".resources.") || strings.HasPrefix(path, "spec.components.hidden.storage."),
+					assert.False(t, strings.Contains(path, ".resources.") || strings.HasSuffix(path, ".storage.storageClass") ||
+						strings.HasPrefix(path, "spec.components.hidden.storage."),
 						"%s may be absent, so the form must not require it", path)
 				}
 			})

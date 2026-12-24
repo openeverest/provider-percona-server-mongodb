@@ -18,7 +18,8 @@
 # labelled openeverest.io/default-preset, which is v1's "small" size.
 # TestDefaultSourcesAgree checks the form against that preset, and the
 # defaults: blocks and the form's shape values against what Sync does. The
-# form requires no field that may be absent, such as the limits.
+# form requires no field that may be absent, such as the limits or the
+# storage class.
 # numShards defaults to 2 through its parameters schema.
 #
 # Each core-typed group of each component is in one of these classes:
@@ -270,6 +271,7 @@ ui:
                   path: spec.components.engine.storage.storageClass
                   fieldParams:
                     label: "Storage class"
+                    helperText: "Leave empty for the cluster's default storage class."
                     modes:
                       edit:
                         disabled: true
@@ -361,13 +363,12 @@ ui:
                   path: spec.components.configServer.storage.storageClass
                   fieldParams:
                     label: "Storage class"
+                    helperText: "Leave empty for the cluster's default storage class."
                     modes:
                       edit:
                         disabled: true
                       restore:
                         disabled: true
-                  validation:
-                    required: true
                   dataSource:
                     provider: storageClasses
               componentsOrder:
