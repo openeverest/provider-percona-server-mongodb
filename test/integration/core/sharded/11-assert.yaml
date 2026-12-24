@@ -54,7 +54,6 @@ metadata:
   name: test-psmdb-cluster
 spec:
   # The provider must not set PMM server/resources when monitoring is disabled.
-  (pmm.enabled == null): true
   (pmm.serverHost == null): true
   (pmm.resources.limits == null): true
   (pmm.resources.requests == null): true
@@ -76,6 +75,7 @@ spec:
   multiCluster:
     enabled: false
   pmm:
+    enabled: false
     image: ""
   replsets:
   - arbiter:

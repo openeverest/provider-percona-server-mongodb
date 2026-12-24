@@ -46,8 +46,9 @@ kind: PerconaServerMongoDB
 metadata:
   name: test-psmdb-cluster
 spec:
-  # The provider must not configure PMM when monitoring is disabled.
-  (pmm.enabled == null): true
+  # The provider explicitly disables PMM when monitoring is absent.
+  pmm:
+    enabled: false
   (pmm.serverHost == null): true
   (pmm.resources.limits == null): true
   (pmm.resources.requests == null): true
