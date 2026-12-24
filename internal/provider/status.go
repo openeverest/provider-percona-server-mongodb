@@ -149,9 +149,9 @@ func StatusPSMDB(c *controller.Context) (controller.Status, error) {
 	}
 	for _, hold := range holds {
 		if hold.reason == reasonStorageSizeRequired {
-			// The cluster runs as it did, so it is not stalled at once,
-			// but only a person can write the size.
-			status = status.WithProblem(hold.reason, hold.message)
+			// LEGACY: the cluster runs as it did, so it stays ready. Sync
+			// logs the size to write, and Validate's warning becomes an
+			// Event.
 			continue
 		}
 		// Only a person can resolve it: the size asked for can't be given.

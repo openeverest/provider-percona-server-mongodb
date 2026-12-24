@@ -88,7 +88,11 @@ func (p *PSMDBProvider) Validate(in controller.ValidationInput) controller.Valid
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
 	errs = append(errs, validateRequestsWithinLimits(instance.Spec.Components)...)
 
-	return controller.ValidationResult{Errors: errs}
+	var warnings []string
+	if len(errs) == 0 {
+		warnings = legacyStorageWarnings(instance)
+	}
+	return controller.ValidationResult{Errors: errs, Warnings: warnings}
 }
 
 func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
@@ -160,15 +164,36 @@ const storageSizeRequired = "the size of each member's data volume, for example 
 // accepted.
 //
 // LEGACY (spec 015, E6; see legacyStorageSize): on an update, it may when the
-// stored Instance had no size either; otherwise, when Sync has already run on
-// the Instance, which records status.version. A new Instance has no status,
-// so it must set the size; Validate's run before each Sync gives the stored
-// Instance no Old to compare with, hence the status.
+// stored Instance had no size either; with no Old, when the Instance is
+// stored, so has a resourceVersion. provider-runtime runs Validate with no
+// Old both at create, where the Instance has no resourceVersion yet, and
+// before each Sync, where a plain rule would stop a stored Instance from
+// syncing.
+//
+// TODO(psmdb#224): once the core bump brings the reconcile ratchet
+// (openeverest/openeverest#4099), which reports such an error as a
+// non-blocking SpecOutdated notice, drop the resourceVersion case and let
+// core ratchet the stored Instance.
 func legacySizelessStorage(in, old *corev1alpha1.Instance, name string) bool {
 	if old != nil {
 		return !hasSize(old.Spec.Components[name].Storage)
 	}
-	return in.Status.Version != ""
+	return in.ResourceVersion != ""
+}
+
+// legacyStorageWarnings warns about a legacy Instance whose config servers
+// set no storage size. At admission the warning reaches the client; before a
+// Sync, provider-runtime records it as a ValidationWarning Event.
+//
+// LEGACY (spec 015, E6; see legacyStorageSize).
+func legacyStorageWarnings(in *corev1alpha1.Instance) []string {
+	if in.GetTopologyType() != "sharded" || hasSize(in.Spec.Components[common.ComponentConfigServer].Storage) {
+		return nil
+	}
+	path := componentsPath.Key(common.ComponentConfigServer).Child("storage", "size")
+	return []string{fmt.Sprintf("%s is required from OpenEverest v2.0.0, which picks no size for you: "+
+		"set it to the size the volumes of the config servers hold, which the provider logs (10Gi unless they "+
+		"were resized); until then they keep that size", path)}
 }
 
 // hasSize reports whether storage sets a size.

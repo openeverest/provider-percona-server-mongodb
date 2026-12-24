@@ -245,6 +245,13 @@ func SyncPSMDB(c *controller.Context) error {
 		return fmt.Errorf("compare storage with the volumes: %w", err)
 	}
 	applyStorageHolds(psmdb, holds)
+	for _, hold := range holds {
+		if hold.reason == reasonStorageSizeRequired {
+			// LEGACY (spec 015, E6): the Context offers no Event recorder,
+			// so the size to write is logged; Validate warns too.
+			log.FromContext(c.Context()).Info(hold.message, "component", hold.component, "size", hold.held.String())
+		}
+	}
 	applyScheduling(c, psmdb)
 	labelPods(c, psmdb)
 	if err := renderMonitoringPodAnnotations(c, psmdb); err != nil {

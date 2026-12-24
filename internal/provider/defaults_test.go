@@ -810,7 +810,7 @@ func TestLegacyStorageWithoutSize(t *testing.T) {
 
 	legacy := func() *corev1alpha1.Instance {
 		in := minimalInstance("sharded")
-		in.Status.Version = "8.0.32"
+		in.ResourceVersion = "42"
 		in.Spec.Components[common.ComponentConfigServer] = corev1alpha1.ComponentSpec{
 			Storage: &corev1alpha1.Storage{},
 		}

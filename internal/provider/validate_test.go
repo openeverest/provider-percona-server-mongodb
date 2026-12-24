@@ -15,6 +15,7 @@
 package provider
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/AlekSi/pointer"
@@ -134,7 +135,7 @@ func TestValidate(t *testing.T) {
 			name:    "stored engine storage without a size",
 			fixture: replicaSetFixture,
 			mutate: func(in *corev1alpha1.Instance) {
-				in.Status.Version = "8.0.32"
+				in.ResourceVersion = "42"
 				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
 			},
 			want: []string{"spec.components[engine].storage.size"},
@@ -158,12 +159,12 @@ func TestValidate(t *testing.T) {
 			want: []string{"spec.components[configServer].storage.size"},
 		},
 		{
-			// LEGACY: an Instance an earlier release synced, which records
-			// status.version, keeps the size its volumes hold.
+			// LEGACY: a stored Instance, as Validate sees it before a Sync,
+			// keeps the size its volumes hold.
 			name:    "stored config server storage without a size",
 			fixture: shardedFixture,
 			mutate: func(in *corev1alpha1.Instance) {
-				in.Status.Version = "8.0.32"
+				in.ResourceVersion = "42"
 				component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
 					c.Storage = &corev1alpha1.Storage{}
 				})(in)
@@ -674,8 +675,8 @@ func TestValidateTLSTransition(t *testing.T) {
 	}
 }
 
-// TestValidateLegacyStorageSize runs the pipeline as admission does on an
-// update of a sharded Instance whose config servers may set no storage size,
+// TestValidateLegacyStorageSize runs the pipeline as admission and Sync do on
+// a sharded Instance whose config servers may set no storage size,
 // which releases before v2.0.0 accepted.
 func TestValidateLegacyStorageSize(t *testing.T) {
 	t.Parallel()
@@ -691,21 +692,34 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 			}
 		})(in)
 		if stored {
-			in.Status.Version = "8.0.32"
+			in.ResourceVersion = "42"
 		}
 		return in
 	}
 
 	tests := []struct {
-		name string
-		old  *corev1alpha1.Instance
-		in   *corev1alpha1.Instance
-		want []string
+		name     string
+		old      *corev1alpha1.Instance
+		in       *corev1alpha1.Instance
+		want     []string
+		warnings bool
 	}{
 		{
-			name: "legacy Instance edited",
-			old:  withSize("", true),
-			in:   withSize("", true),
+			// As before each Sync, which stalls nothing.
+			name:     "legacy Instance synced",
+			in:       withSize("", true),
+			warnings: true,
+		},
+		{
+			name: "new Instance",
+			in:   withSize("", false),
+			want: []string{"spec.components[configServer].storage.size"},
+		},
+		{
+			name:     "legacy Instance edited",
+			old:      withSize("", true),
+			in:       withSize("", true),
+			warnings: true,
 		},
 		{
 			name: "legacy Instance given its size",
@@ -731,6 +745,11 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 				got = append(got, err.Field)
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
+			var warned bool
+			for _, warning := range res.Warnings {
+				warned = warned || strings.Contains(warning, "spec.components[configServer].storage.size is required")
+			}
+			assert.Equal(t, tt.warnings, warned, "warnings: %v", res.Warnings)
 		})
 	}
 }

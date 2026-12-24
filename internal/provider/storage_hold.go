@@ -35,8 +35,9 @@ import (
 // volumes can't take the size it asks for.
 const reasonStorageResizeRejected = "StorageResizeRejected"
 
-// reasonStorageSizeRequired is the status word of a legacy Instance whose
-// storage sets no size (see legacyStorageSize).
+// reasonStorageSizeRequired marks the hold of a legacy Instance whose storage
+// sets no size (see legacyStorageSize). It is logged, never reported as a
+// problem: the cluster runs as it did.
 const reasonStorageSizeRequired = "StorageSizeRequired"
 
 // dataClaimPrefix starts the name of the PVCs holding mongod's data, as
@@ -57,9 +58,9 @@ type storageHold struct {
 // holdStorage compares the size each data-bearing component asks for with
 // the volumes its members hold, and returns the components whose volumes
 // can't take it:
-//   - a larger size, on a StorageClass that can't expand volumes;
-//   - a smaller size, while volume shrink is off.
 //
+//   - a larger size, on a StorageClass that can't expand volumes;
+//   - a smaller size, while volume shrink is off;
 //   - no size at all, on a legacy Instance: its volumes keep the size they
 //     hold, whatever an earlier release gave them, so nothing is resized on
 //     upgrade.

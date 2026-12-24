@@ -45,8 +45,8 @@ const (
 //
 // LEGACY (spec 015, E6): storage.size is required from v2.0.0 GA, so only an
 // Instance stored before then can lack one. Sync keeps such a component at
-// the size its volumes hold, this one when it holds none, and reports
-// StorageSizeRequired (see holdStorage). Remove it, with the rest of the
+// the size its volumes hold, this one when it holds none, logs the size to
+// write, and warns through Validate (see holdStorage). Remove it, with the rest of the
 // legacy path, once the provider's minimum upgradable release is past the
 // last one that admitted an Instance without a size.
 var legacyStorageSize = resource.MustParse("10Gi")
