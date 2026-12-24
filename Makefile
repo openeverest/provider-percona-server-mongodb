@@ -70,11 +70,11 @@ helm-sync-rbac: yq ## Sync generated RBAC rules into the Helm chart.
 	@echo "Done."
 
 .PHONY: generate
-generate: manifests operator-crds helm-sync-rbac ## Run all code generation (RBAC + operator CRDs + Helm sync + provider spec from definition/).
+generate: manifests operator-crds helm-sync-rbac ## Run all code generation (RBAC + operator CRDs + Helm sync + provider spec and docs/reference.md from definition/).
 	go generate ./...
 	@echo "All generation complete."
 
-GENERATED_PATHS = config/ definition/ internal/operatorcrds/ $(CHART_DIR)/generated/ $(CHART_DIR)/Chart.yaml \
+GENERATED_PATHS = config/ definition/ internal/operatorcrds/ $(CHART_DIR)/generated/ docs/ $(CHART_DIR)/Chart.yaml \
 	$(CHART_DIR)/templates/_openeverest_contract.tpl $(CHART_DIR)/templates/openeverest-compat-check.yaml
 
 .PHONY: verify
