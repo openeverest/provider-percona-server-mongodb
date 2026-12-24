@@ -444,6 +444,49 @@ func uiDefaults(t *testing.T, topology string) map[string]any {
 	return values
 }
 
+// uiRequired lists the uiSchema paths of a topology that the form marks
+// required, in any mode.
+func uiRequired(t *testing.T, topology string) []string {
+	t.Helper()
+
+	spec := loadProviderSpec(t)
+	require.NotNil(t, spec.UISchema)
+	var schemas map[string]any
+	require.NoError(t, yaml.Unmarshal(spec.UISchema.Raw, &schemas))
+
+	var paths []string
+	var walk func(node any)
+	walk = func(node any) {
+		switch n := node.(type) {
+		case map[string]any:
+			path, _ := n["path"].(string)
+			if validation, ok := n["validation"].(map[string]any); ok && path != "" {
+				rules := []any{validation}
+				if modes, ok := validation["modes"].(map[string]any); ok {
+					for _, mode := range modes {
+						rules = append(rules, mode)
+					}
+				}
+				for _, rule := range rules {
+					if r, ok := rule.(map[string]any); ok && r["required"] == true {
+						paths = append(paths, path)
+					}
+				}
+			}
+			for _, child := range n {
+				walk(child)
+			}
+		case []any:
+			for _, child := range n {
+				walk(child)
+			}
+		}
+	}
+	walk(schemas[topology])
+	require.NotEmpty(t, paths)
+	return paths
+}
+
 // withValues is the Instance with each value set at its path.
 func withValues(t *testing.T, in *corev1alpha1.Instance, values map[string]any) *corev1alpha1.Instance {
 	t.Helper()
@@ -528,7 +571,9 @@ func isShape(path string) bool {
 // topology.yaml and the shape defaultValues of the uiSchema must agree. The
 // capacity defaultValues only pre-fill the form, and must equal the chart's
 // default preset, which itself must be a valid Instance. Until provider-sdk
-// derives them, nothing else keeps them together.
+// derives them, nothing else keeps them together. The form must also not
+// require a field whose absence is documented, or it can't edit an Instance
+// that leaves it out.
 func TestDefaultSourcesAgree(t *testing.T) {
 	t.Parallel()
 
@@ -621,6 +666,15 @@ func TestDefaultSourcesAgree(t *testing.T) {
 						continue
 					}
 					assert.Equal(t, fmt.Sprint(value), fmt.Sprint(got), path)
+				}
+			})
+
+			t.Run("uiSchema requires no field that may be absent", func(t *testing.T) {
+				for _, path := range uiRequired(t, topology) {
+					// Absent resources ask for no limits; absent hidden
+					// storage follows the engine.
+					assert.False(t, strings.Contains(path, ".resources.") || strings.HasPrefix(path, "spec.components.hidden.storage."),
+						"%s may be absent, so the form must not require it", path)
 				}
 			})
 

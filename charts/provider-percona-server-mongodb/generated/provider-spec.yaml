@@ -1034,13 +1034,13 @@ spec:
                     cpu:
                       fieldParams:
                         defaultValue: 1
+                        helperText: Leave empty for no limits.
                         label: CPU
                         step: 1
                       path: spec.components.engine.resources.limits.cpu
                       uiType: quantity
                       validation:
                         min: 0.6
-                        required: true
                     disk:
                       fieldParams:
                         defaultValue: 25
@@ -1054,20 +1054,23 @@ spec:
                         modes:
                           edit:
                             celExpressions:
-                              - celExpr: spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)
+                              - celExpr: '!has(original.spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)'
                                 message: Enable Allow storage shrink before decreasing disk size
                         required: true
                     memory:
                       fieldParams:
                         defaultValue: 4
+                        helperText: Leave empty for no limits.
                         label: Memory
                         step: 0.1
                         unit: Gi
                       path: spec.components.engine.resources.limits.memory
                       uiType: quantity
                       validation:
+                        celExpressions:
+                          - celExpr: '!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                            message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                         min: 0.512
-                        required: true
                   componentsOrder:
                     - cpu
                     - memory
@@ -1409,13 +1412,13 @@ spec:
                         cpu:
                           fieldParams:
                             defaultValue: 1
+                            helperText: Leave empty for no limits.
                             label: CPU
                             step: 1
                           path: spec.components.configServer.resources.limits.cpu
                           uiType: quantity
                           validation:
                             min: 0.6
-                            required: true
                         disk:
                           fieldParams:
                             defaultValue: 25
@@ -1435,14 +1438,17 @@ spec:
                         memory:
                           fieldParams:
                             defaultValue: 2
+                            helperText: Leave empty for no limits.
                             label: Memory
                             step: 0.1
                             unit: Gi
                           path: spec.components.configServer.resources.limits.memory
                           uiType: quantity
                           validation:
+                            celExpressions:
+                              - celExpr: '!has(spec.components.configServer.resources.limits.cpu) || has(spec.components.configServer.resources.limits.memory)'
+                                message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                             min: 0.512
-                            required: true
                       componentsOrder:
                         - cpu
                         - memory
@@ -1498,13 +1504,13 @@ spec:
                         cpu:
                           fieldParams:
                             defaultValue: 1
+                            helperText: Leave empty for no limits.
                             label: CPU
                             step: 1
                           path: spec.components.engine.resources.limits.cpu
                           uiType: quantity
                           validation:
                             min: 0.6
-                            required: true
                         disk:
                           fieldParams:
                             defaultValue: 25
@@ -1518,20 +1524,23 @@ spec:
                             modes:
                               edit:
                                 celExpressions:
-                                  - celExpr: spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)
+                                  - celExpr: '!has(original.spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)'
                                     message: Enable Allow storage shrink before decreasing disk size
                             required: true
                         memory:
                           fieldParams:
                             defaultValue: 4
+                            helperText: Leave empty for no limits.
                             label: Memory
                             step: 0.1
                             unit: Gi
                           path: spec.components.engine.resources.limits.memory
                           uiType: quantity
                           validation:
+                            celExpressions:
+                              - celExpr: '!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                                message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                             min: 0.512
-                            required: true
                       componentsOrder:
                         - cpu
                         - memory
@@ -1649,16 +1658,17 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 1
+                    helperText: Leave empty for no limits.
                     label: CPU
                     step: 1
                   path: spec.components.proxy.resources.limits.cpu
                   uiType: quantity
                   validation:
                     min: 0
-                    required: true
                 memory:
                   fieldParams:
                     defaultValue: 2
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 0.1
                     unit: Gi
@@ -1666,7 +1676,6 @@ spec:
                   uiType: quantity
                   validation:
                     min: 0
-                    required: true
               componentsOrder:
                 - cpu
                 - memory
