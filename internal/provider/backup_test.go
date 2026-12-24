@@ -17,6 +17,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -1537,4 +1538,116 @@ func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
 		assert.Empty(t, restore.Annotations)
 		require.NoError(t, c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name))
 	})
+}
+
+func TestSyncRestoreResyncsExternalBackup(t *testing.T) {
+	const prefix = "team/backups/ns/src/uid-0/s3"
+	backup := &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "imported", Namespace: "ns"},
+		Spec: backupv1alpha1.BackupSpec{
+			Origin: backupv1alpha1.BackupOrigin{
+				Type: backupv1alpha1.BackupOriginTypeExternal,
+				External: &backupv1alpha1.BackupOriginExternal{
+					Path: "backups/ns/src/uid-0/s3/2026-09-01T05:55:39Z",
+				},
+			},
+			StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+		},
+	}
+	newRestore := func() *backupv1alpha1.Restore {
+		return &backupv1alpha1.Restore{
+			ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
+			Spec: backupv1alpha1.RestoreSpec{
+				InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
+				DataSource: backupv1alpha1.DataSource{
+					Type:   backupv1alpha1.DataSourceTypeBackup,
+					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "imported"}},
+				},
+			},
+		}
+	}
+	cluster := func() *psmdbv1.PerconaServerMongoDB {
+		return &psmdbv1.PerconaServerMongoDB{
+			ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"},
+			Spec: psmdbv1.PerconaServerMongoDBSpec{Backup: psmdbv1.BackupSpec{
+				Enabled: true,
+				Storages: map[string]psmdbv1.BackupStorageSpec{
+					"s3": {Type: psmdbv1.BackupStorageS3, S3: psmdbv1.BackupStorageS3Spec{Prefix: "team/backups/ns/db/uid-1/s3"}},
+				},
+			}},
+		}
+	}
+	storageName := externalBackupStorageName(prefix)
+	objs := append(testStorageSecrets(), testBackupStorage("s3", awsParameters, nil))
+
+	t.Run("requests a resync before creating the restore", func(t *testing.T) {
+		restore := newRestore()
+		c := backupTestContext(t, testBackupInstance(), append(objs, backup, restore, cluster())...)
+
+		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
+		require.NoError(t, err)
+		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Contains(t, exec.Message, "resync")
+		assert.True(t, strings.HasPrefix(restore.Annotations[externalBackupResyncAnnotation], externalResyncPendingPrefix))
+		assert.True(t, apierrors.IsNotFound(c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)))
+
+		got := &psmdbv1.PerconaServerMongoDB{}
+		require.NoError(t, c.Get(got, "db"))
+		assert.Equal(t, "true", got.Annotations[psmdbv1.AnnotationResyncPBM])
+		assert.Equal(t, prefix, got.Spec.Backup.Storages[storageName].S3.Prefix)
+		assert.False(t, got.Spec.Backup.Storages[storageName].Main)
+	})
+
+	t.Run("creates the restore once the resync has finished", func(t *testing.T) {
+		restore := newRestore()
+		restore.Annotations = map[string]string{externalBackupResyncAnnotation: externalResyncPendingPrefix + "1"}
+		c := backupTestContext(t, testBackupInstance(), append(objs, backup, restore, cluster())...)
+
+		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
+		require.NoError(t, err)
+		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Equal(t, externalResyncDone, restore.Annotations[externalBackupResyncAnnotation])
+
+		got := &psmdbv1.PerconaServerMongoDBRestore{}
+		require.NoError(t, c.Get(got, restore.Name))
+		require.NotNil(t, got.Spec.BackupSource)
+		assert.Equal(t, "s3://backups/"+prefix+"/2026-09-01T05:55:39Z", got.Spec.BackupSource.Destination)
+		assert.Empty(t, got.Spec.BackupName)
+		assert.Empty(t, got.Spec.StorageName)
+	})
+}
+
+func TestBuildBackupSpecKeepsExternalBackupPrefix(t *testing.T) {
+	const prefix = "team/backups/ns/src/uid-0/s3"
+	storage := corev1alpha1.InstanceBackupStorage{StorageRef: commonv1alpha1.ObjectRef{Name: "s3"}}
+	backup := &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "imported", Namespace: "ns"},
+		Spec: backupv1alpha1.BackupSpec{
+			Origin: backupv1alpha1.BackupOrigin{
+				Type:     backupv1alpha1.BackupOriginTypeExternal,
+				External: &backupv1alpha1.BackupOriginExternal{Path: "backups/ns/src/uid-0/s3/2026-09-01T05:55:39Z"},
+			},
+			StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+		},
+	}
+	restore := &backupv1alpha1.Restore{
+		ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
+		Spec: backupv1alpha1.RestoreSpec{
+			InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
+			DataSource: backupv1alpha1.DataSource{
+				Type:   backupv1alpha1.DataSourceTypeBackup,
+				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "imported"}},
+			},
+		},
+	}
+	objs := append(testStorageSecrets(), testBackupStorage("s3", awsParameters, nil), backup, restore)
+	c := backupTestContext(t, testBackupInstance(storage), objs...)
+
+	got, err := buildBackupSpec(c)
+	require.NoError(t, err)
+	name := externalBackupStorageName(prefix)
+	require.Contains(t, got.Storages, name)
+	assert.Equal(t, prefix, got.Storages[name].S3.Prefix)
+	assert.False(t, got.Storages[name].Main)
+	assert.True(t, got.Storages["s3"].Main)
 }
