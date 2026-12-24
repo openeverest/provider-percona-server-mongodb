@@ -1368,6 +1368,21 @@ func TestBuildBackupSpecAdvancedBackupAgentOptions(t *testing.T) {
 	assert.Equal(t, 32, got.Configuration.RestoreOptions.DownloadChunkMb)
 }
 
+func TestBuildExternalBackupSourcePreservesPhysicalType(t *testing.T) {
+	imp := testImport()
+	imp.Namespace = "ns"
+	backup, err := parsePBM(imp, "archive/2026-09-01T05:55:39Z.pbm.json", []byte(`{"status":"done","type":"physical"}`))
+	require.NoError(t, err)
+	require.NotNil(t, backup)
+
+	storage := testBackupStorage(imp.Spec.StorageRef.Name, awsParameters, nil)
+	c := backupTestContext(t, testBackupInstance(), append(testStorageSecrets(), storage)...)
+	source, _, err := buildExternalBackupSource(c, backup)
+	require.NoError(t, err)
+	require.NotNil(t, source)
+	assert.Equal(t, defs.PhysicalBackup, source.Type)
+}
+
 func TestBuildExternalBackupSource(t *testing.T) {
 	const (
 		prefix      = "team/backups/ns/src/uid-0/s3"
