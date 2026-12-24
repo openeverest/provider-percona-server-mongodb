@@ -5,7 +5,8 @@ kind: PerconaServerMongoDB
 metadata:
   name: psmdb-bindings
 spec:
-  (pmm.enabled == null): true
+  pmm:
+    enabled: false
   (pmm.serverHost == null): true
   replsets:
     - name: rs0

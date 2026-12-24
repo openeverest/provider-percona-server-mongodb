@@ -15,6 +15,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -24,9 +25,13 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	"github.com/openeverest/openeverest/v2/contract"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -209,6 +214,33 @@ type renderFailure struct{ error }
 
 func renderFailedf(format string, args ...any) error {
 	return renderFailure{fmt.Errorf(format, args...)}
+}
+
+// pmmApplyClient adds the non-omitempty enabled field after the runtime has
+// prepared the normal apply configuration. The operator's PMMSpec uses a bool
+// tagged omitempty, so its false value otherwise cannot take SSA ownership.
+type pmmApplyClient struct {
+	client.Client
+	enabled bool
+}
+
+func (cl pmmApplyClient) Apply(ctx context.Context, cfg runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+	obj, ok := cfg.(interface{ UnstructuredContent() map[string]any })
+	if !ok {
+		return errors.New("unexpected PSMDB apply configuration")
+	}
+	if err := unstructured.SetNestedField(obj.UnstructuredContent(), cl.enabled, "spec", "pmm", "enabled"); err != nil {
+		return fmt.Errorf("set PMM enabled in apply configuration: %w", err)
+	}
+	return cl.Client.Apply(ctx, cfg, opts...)
+}
+
+func applyPSMDB(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) error {
+	// Use the runtime's Apply to retain its owner reference, field manager and
+	// pruning behavior; only intercept the final PSMDB apply payload.
+	providerName := c.ObjectMeta("").Labels[contract.ProviderLabel]
+	applyContext := controller.NewContext(c.Context(), pmmApplyClient{Client: c.Client(), enabled: psmdb.Spec.PMM.Enabled}, c.Instance(), providerName)
+	return applyContext.Apply(psmdb)
 }
 
 // applyPMMBindings renders spec.pmm from the Instance's ProviderManaged pmm
