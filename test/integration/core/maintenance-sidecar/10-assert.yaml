@@ -1,0 +1,13 @@
+# A new cluster has no exporter running, so the catalog image applies directly.
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: psmdb-maint-sidecar
+spec:
+  replsets:
+    - name: rs0
+      size: 3
+      sidecars:
+        - name: mongodb-exporter
+          image: percona/mongodb_exporter:0.53.0
+

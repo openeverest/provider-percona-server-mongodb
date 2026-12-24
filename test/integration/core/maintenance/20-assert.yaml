@@ -1,5 +1,7 @@
 # The lagging cluster is held: the CR keeps its current crVersion, the held
 # action is surfaced with the approval token, and the database stays Ready.
+# The cluster runs a single replica, so the restart is an outage (Downtime)
+# rather than a rolling restart.
 apiVersion: psmdb.percona.com/v1
 kind: PerconaServerMongoDB
 metadata:

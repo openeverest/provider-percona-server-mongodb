@@ -140,7 +140,7 @@ func convergedCRVersion(c *controller.Context) (string, error) {
 	}
 	approved := c.RequestMaintenance(token,
 		"Apply the new engine compatibility version (causes a brief rolling restart)",
-		controller.MaintenanceRollingRestart)
+		clusterRestartSeverity(current))
 	if approved {
 		return operatorVer, nil
 	}

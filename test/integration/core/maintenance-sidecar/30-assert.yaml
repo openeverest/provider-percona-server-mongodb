@@ -1,0 +1,23 @@
+# The approved action applies: the exporter moves to the catalog image and the
+# pending list empties.
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: psmdb-maint-sidecar
+spec:
+  replsets:
+    - name: rs0
+      sidecars:
+        - name: mongodb-exporter
+          image: percona/mongodb_exporter:0.53.0
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: psmdb-maint-sidecar
+status:
+  (pendingMaintenance == null): true
+  (conditions[?type == 'MaintenancePending'] | [0]):
+    status: "False"
+    reason: NoActionsPending
+
