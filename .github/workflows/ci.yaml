@@ -257,6 +257,24 @@ jobs:
       suite: hidden
     secrets: inherit
 
+  test-e2e-cluster-retention:
+    name: E2E Cluster / storage retention
+    needs: [lint, build, verify]
+    uses: ./.github/workflows/e2e-cluster-test.yaml
+    with:
+      make_target: test-e2e-cluster-retention
+      suite: retention
+    secrets: inherit
+
+  test-e2e-cluster-retention-sharded:
+    name: E2E Cluster / storage retention sharded
+    needs: [lint, build, verify]
+    uses: ./.github/workflows/e2e-cluster-test.yaml
+    with:
+      make_target: test-e2e-cluster-retention-sharded
+      suite: retention-sharded
+    secrets: inherit
+
   test-e2e-cluster-vpa:
     name: E2E Cluster / VPA
     needs: [lint, build, verify]

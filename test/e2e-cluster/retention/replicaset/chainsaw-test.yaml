@@ -1,0 +1,97 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: storage-retention-replicaset
+spec:
+  description: |
+    With storageReclaimPolicy Retain, deleting an Instance keeps its data volumes
+    and an Instance of the same name starts on them again. Once the policy is
+    unset (the default, Delete), they are removed with the Instance.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,psmdb,pods,pvc,secret -o wide
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-server-mongodb
+        tail: 100
+    - script:
+        content: kubectl -n provider-system logs deploy/provider-percona-server-mongodb-operator --tail=100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: ../00-assert.yaml
+
+    - name: create
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 10-assert.yaml
+
+    - name: write-data
+      try:
+        - script:
+            timeout: 3m
+            content: |
+              NAME=retain-rs POD=retain-rs-rs0-0 CONTAINER=mongod
+              URI="mongodb://$NAME-rs0.$NAMESPACE.svc.cluster.local:27017/?replicaSet=rs0"
+              . ../lib.sh
+              remember 3
+
+    - name: delete-keeps-data
+      try:
+        - script:
+            timeout: 15m
+            content: |
+              NAME=retain-rs
+              . ../lib.sh
+              delete_instance
+              check_retained
+
+    - name: recreate-on-retained-data
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            timeout: 10m
+            file: 10-assert.yaml
+        - script:
+            timeout: 3m
+            content: |
+              NAME=retain-rs POD=retain-rs-rs0-0 CONTAINER=mongod
+              URI="mongodb://$NAME-rs0.$NAMESPACE.svc.cluster.local:27017/?replicaSet=rs0"
+              . ../lib.sh
+              check_retained
+              retry 24 has_marker
+
+    - name: unset-the-policy
+      try:
+        - patch:
+            resource:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              metadata:
+                name: retain-rs
+              spec:
+                components:
+                  engine:
+                    parameters:
+                      storageReclaimPolicy: null
+        - script:
+            timeout: 3m
+            content: |
+              NAME=retain-rs
+              . ../lib.sh
+              retry 24 deletes_volumes
+
+    - name: delete-removes-data
+      try:
+        - script:
+            timeout: 15m
+            content: |
+              NAME=retain-rs
+              . ../lib.sh
+              delete_instance
+              retry 36 gone pvc -l "app.kubernetes.io/instance=$NAME"

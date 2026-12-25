@@ -194,7 +194,7 @@ func configureReplsets(c *controller.Context) ([]*psmdbv1.ReplsetSpec, error) {
 
 	// The engine configuration file is the conventional `configuration`
 	// property inside the component's parameters.
-	var engineParams components.MongodParameters
+	var engineParams components.EngineParameters
 	_ = c.TryDecodeComponentParameters(engine, &engineParams)
 	config := engineParams.Configuration
 

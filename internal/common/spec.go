@@ -28,3 +28,13 @@ const (
 	ComponentTypeMongod = "mongod"
 	ComponentTypeBackup = "backup"
 )
+
+// Values of the engine's storageReclaimPolicy parameter.
+const (
+	// StorageReclaimPolicyRetain keeps the data volumes when the Instance is
+	// deleted.
+	StorageReclaimPolicyRetain = "Retain"
+	// StorageReclaimPolicyDelete removes the data volumes together with the
+	// Instance. This is the default.
+	StorageReclaimPolicyDelete = "Delete"
+)
