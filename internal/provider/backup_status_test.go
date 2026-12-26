@@ -47,7 +47,7 @@ func mkPITRSource(offset time.Duration, restorable bool) pitrSource {
 func TestPITRWindow_NoBackups(t *testing.T) {
 	t.Parallel()
 
-	got := pitrWindow(nil)
+	got := pitrWindow(nil, nil)
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
@@ -61,7 +61,7 @@ func TestPITRWindow_SpansAllBackups(t *testing.T) {
 		mkPITRSource(0, true),
 		mkPITRSource(time.Hour, true),
 		mkPITRSource(2*time.Hour, true),
-	})
+	}, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -79,7 +79,7 @@ func TestPITRWindow_NewestBackupNotYetStamped(t *testing.T) {
 	got := pitrWindow([]pitrSource{
 		mkPITRSource(0, true),
 		mkPITRSource(time.Hour, false),
-	})
+	}, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -91,7 +91,7 @@ func TestPITRWindow_NoRestorableTimeYet(t *testing.T) {
 
 	got := pitrWindow([]pitrSource{
 		mkPITRSource(0, false),
-	})
+	}, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
@@ -108,11 +108,62 @@ func TestPITRWindow_LatestBeforeEarliestBase(t *testing.T) {
 	before := metav1.NewTime(pitrBase)
 	src.latestRestorableTime = &before
 
-	got := pitrWindow([]pitrSource{src})
+	got := pitrWindow([]pitrSource{src}, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Nil(t, got.EarliestRestorableTime)
+}
+
+// PBM stores no oplog after an in-place restore until a new backup completes.
+func TestPITRWindow_StopsAtRestore(t *testing.T) {
+	t.Parallel()
+
+	restoredAt := metav1.NewTime(pitrBase.Add(90 * time.Minute))
+	got := pitrWindow([]pitrSource{mkPITRSource(0, true)}, &restoredAt)
+
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, pitrReasonBackupRequired, got.Reason)
+	assert.NotEmpty(t, got.Message)
+	assert.Equal(t, pitrBase, got.EarliestRestorableTime.Time)
+	assert.Equal(t, pitrBase.Add(time.Hour), got.LatestRestorableTime.Time)
+}
+
+func TestPITRWindow_RestartsAtFirstBackupAfterRestore(t *testing.T) {
+	t.Parallel()
+
+	restoredAt := metav1.NewTime(pitrBase.Add(90 * time.Minute))
+	got := pitrWindow([]pitrSource{
+		mkPITRSource(0, true),
+		mkPITRSource(2*time.Hour, true),
+		mkPITRSource(3*time.Hour, true),
+	}, &restoredAt)
+
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, pitrReasonWindowAvailable, got.Reason)
+	assert.Empty(t, got.Message)
+	assert.Equal(t, pitrBase.Add(2*time.Hour), got.EarliestRestorableTime.Time)
+	assert.Equal(t, pitrBase.Add(4*time.Hour), got.LatestRestorableTime.Time)
+}
+
+func TestLastRestoreCompletedAt(t *testing.T) {
+	t.Parallel()
+
+	mk := func(state backupv1alpha1.RestoreState, offset time.Duration) backupv1alpha1.Restore {
+		at := metav1.NewTime(pitrBase.Add(offset))
+		return backupv1alpha1.Restore{Status: backupv1alpha1.RestoreStatus{State: state, CompletedAt: &at}}
+	}
+
+	assert.Nil(t, lastRestoreCompletedAt(nil))
+	got := lastRestoreCompletedAt([]backupv1alpha1.Restore{
+		mk(backupv1alpha1.RestoreStateSucceeded, 2*time.Hour),
+		mk(backupv1alpha1.RestoreStateSucceeded, time.Hour),
+		mk(backupv1alpha1.RestoreStateFailed, 3*time.Hour),
+	})
+	require.NotNil(t, got)
+	assert.Equal(t, pitrBase.Add(2*time.Hour), got.Time)
 }
 
 func TestPITRSources_IgnoresOperatorBackupsWithoutV2Backup(t *testing.T) {

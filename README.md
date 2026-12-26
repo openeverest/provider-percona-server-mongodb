@@ -81,7 +81,7 @@ Stateful workloads additionally report:
 | Vertical pod autoscaling | ✅ | `spec.parameters.vpa` consumes recommendations from externally managed VPA objects; the provider and VPA controller must not both update pods |
 | Backups (on demand) | ✅ | operator-native (`executionMode: ProviderManaged`) via Percona Backup for MongoDB |
 | Backups (scheduled) | ✅ | per-storage schedules on `spec.backup.storages[].schedules[]` |
-| Point-in-time recovery | ✅ | one storage may enable PITR |
+| Point-in-time recovery | ✅ | one storage may enable PITR. An in-place restore stops it until the next backup completes, so take one after restoring; meanwhile `status.backup.storages[].pitr` has the reason `BackupRequired` |
 | Restore | ✅ | in place, and into a new Instance via `spec.dataSource` |
 
 ## Installation
