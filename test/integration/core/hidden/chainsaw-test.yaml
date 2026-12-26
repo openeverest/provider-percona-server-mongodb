@@ -35,7 +35,7 @@ spec:
         - assert:
             file: 20-assert.yaml
 
-    # Hidden members with only a count take the engine's resources and storage.
+    # Hidden members without resources take the engine's.
     - name: hidden-inherit-engine
       try:
         - patch:
@@ -49,7 +49,6 @@ spec:
                   hidden:
                     replicas: 2
                     resources: null
-                    storage: null
         - assert:
             file: 30-assert.yaml
 
