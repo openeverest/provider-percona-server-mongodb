@@ -65,28 +65,16 @@ type storageHold struct {
 //     hold, whatever an earlier release gave them, so nothing is resized on
 //     upgrade.
 //
-// live is the running cluster; hidden members it doesn't run hold no volume
-// that matters, since turning them on deletes the old volumes first.
+// live is the running cluster (see volumeComponents).
 func holdStorage(c *controller.Context, live *psmdbv1.PerconaServerMongoDB) ([]storageHold, error) {
 	scaling, err := instanceStorageScalingSpec(c.Instance())
 	if err != nil {
 		return nil, err
 	}
 
-	components := map[string]string{common.ComponentEngine: naming.ComponentMongod}
-	if isSharded(c) {
-		components[common.ComponentConfigServer] = naming.ComponentConfigSrv
-	} else if live != nil && hiddenRunning(live) && hiddenReplicas(c) > 0 {
-		components[common.ComponentHidden] = naming.ComponentHidden
-	}
-
 	var holds []storageHold
-	for _, name := range []string{common.ComponentEngine, common.ComponentHidden, common.ComponentConfigServer} {
-		operatorComponent, ok := components[name]
-		if !ok {
-			continue
-		}
-		hold, err := holdComponentStorage(c, live, name, operatorComponent, scaling.EnableVolumeShrink)
+	for _, component := range volumeComponents(c, live) {
+		hold, err := holdComponentStorage(c, live, component.name, component.operatorComponent, scaling.EnableVolumeShrink)
 		if err != nil {
 			return nil, err
 		}
@@ -95,6 +83,66 @@ func holdStorage(c *controller.Context, live *psmdbv1.PerconaServerMongoDB) ([]s
 		}
 	}
 	return holds, nil
+}
+
+// volumeComponent is a data-bearing component of the Instance and the
+// component label the operator puts on its members' volumes.
+type volumeComponent struct {
+	name              string
+	operatorComponent string
+}
+
+// volumeComponents lists the components whose volumes Sync and Status
+// compare with the Instance: the engine, and the config servers of a sharded
+// cluster or the hidden members the running cluster has. Hidden members it
+// doesn't run hold no volume that matters, since turning them on deletes the
+// old volumes first.
+func volumeComponents(c *controller.Context, live *psmdbv1.PerconaServerMongoDB) []volumeComponent {
+	components := []volumeComponent{{common.ComponentEngine, naming.ComponentMongod}}
+	if isSharded(c) {
+		return append(components, volumeComponent{common.ComponentConfigServer, naming.ComponentConfigSrv})
+	}
+	if live != nil && hiddenRunning(live) && hiddenReplicas(c) > 0 {
+		components = append(components, volumeComponent{common.ComponentHidden, naming.ComponentHidden})
+	}
+	return components
+}
+
+// dataClaims lists the PVCs holding the data of the members the operator
+// labels with operatorComponent, leaving out their logs and the claims being
+// deleted.
+func dataClaims(c *controller.Context, operatorComponent string) ([]corev1.PersistentVolumeClaim, error) {
+	pvcs := &corev1.PersistentVolumeClaimList{}
+	if err := c.List(pvcs, client.MatchingLabels{
+		naming.LabelKubernetesInstance:  c.Name(),
+		naming.LabelKubernetesComponent: operatorComponent,
+	}); err != nil {
+		return nil, err
+	}
+	claims := pvcs.Items[:0]
+	for _, pvc := range pvcs.Items {
+		if strings.HasPrefix(pvc.Name, dataClaimPrefix) && pvc.DeletionTimestamp.IsZero() {
+			claims = append(claims, pvc)
+		}
+	}
+	return claims, nil
+}
+
+// withStorageSizes reports the size the volumes of each data-bearing
+// component have, the smallest across its members since a resize can be
+// partly done. Clients pre-fill a missing storage.size from it and check
+// shrinks against it. A component without volumes reports none.
+func withStorageSizes(c *controller.Context, live *psmdbv1.PerconaServerMongoDB, status controller.Status) (controller.Status, error) {
+	for _, component := range volumeComponents(c, live) {
+		claims, err := dataClaims(c, component.operatorComponent)
+		if err != nil {
+			return controller.Status{}, fmt.Errorf("list the volumes of %s: %w", component.name, err)
+		}
+		if size, ok := controller.ProvisionedStorageSize(claims); ok {
+			status = status.WithStorageSize(component.name, size)
+		}
+	}
+	return status, nil
 }
 
 // hiddenRunning reports whether the running cluster has hidden members.
@@ -113,21 +161,15 @@ func holdComponentStorage(
 	name, operatorComponent string,
 	shrinkEnabled bool,
 ) (*storageHold, error) {
-	pvcs := &corev1.PersistentVolumeClaimList{}
-	if err := c.List(pvcs, client.MatchingLabels{
-		naming.LabelKubernetesInstance:  c.Name(),
-		naming.LabelKubernetesComponent: operatorComponent,
-	}); err != nil {
+	claims, err := dataClaims(c, operatorComponent)
+	if err != nil {
 		return nil, fmt.Errorf("list the volumes of %s: %w", name, err)
 	}
 
 	var held resource.Quantity
 	var storageClass *string
-	for i := range pvcs.Items {
-		pvc := &pvcs.Items[i]
-		if !strings.HasPrefix(pvc.Name, dataClaimPrefix) || !pvc.DeletionTimestamp.IsZero() {
-			continue
-		}
+	for i := range claims {
+		pvc := &claims[i]
 		size := pvc.Status.Capacity[corev1.ResourceStorage]
 		if size.IsZero() {
 			size = pvc.Spec.Resources.Requests[corev1.ResourceStorage]

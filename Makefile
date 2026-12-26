@@ -18,6 +18,12 @@ IMG ?= ghcr.io/openeverest/provider-percona-server-mongodb-dev:latest
 # Image URL for OpenEverest controller used in integration tests (must be pre-built).
 OPENEVEREST_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0.0
 
+# Commit of openeverest/openeverest pinned in go.mod (a tag or a pseudo-version).
+# CI builds OpenEverest from it. Override it (e.g. OPENEVEREST_REF=main) to
+# build against another core ref.
+OPENEVEREST_REF ?= $(shell sed -n 's/.*"Hash":"\([0-9a-f]*\)".*/\1/p' \
+	"$$(go mod download -json github.com/openeverest/openeverest/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
+
 # Split IMG into repository and tag for Helm values
 _IMG_REPO = $(firstword $(subst :, ,$(IMG)))
 _IMG_TAG  = $(lastword $(subst :, ,$(IMG)))
@@ -104,6 +110,10 @@ bump: yq ## Set the provider release to VERSION in Chart.yaml and regenerate; co
 .PHONY: test-unit
 test-unit: ## Run Go unit tests.
 	go test -v -race -coverprofile=coverage.out ./...
+
+.PHONY: test-chart
+test-chart: yq ## Check the default presets the chart renders (needs `helm dependency build $(CHART_DIR)` first).
+	YQ=$(YQ) hack/test-chart.sh $(CHART_DIR)
 
 .PHONY: test-integration
 test-integration: ## Run all integration tests against K8S cluster.
@@ -204,6 +214,11 @@ test-e2e: ## Run Playwright E2E tests against a running Everest UI (http://local
 .PHONY: load-image
 load-image: ## Import the provider image (IMG) into the k3d cluster.
 	k3d image import ${IMG} -c ${K3D_CLUSTER_NAME}
+
+.PHONY: openeverest-ref
+openeverest-ref: ## Print the openeverest/openeverest commit CI builds OpenEverest from (OPENEVEREST_REF).
+	@test -n "$(OPENEVEREST_REF)" || { echo "cannot resolve the openeverest/openeverest commit pinned in go.mod" >&2; exit 1; }
+	@echo $(OPENEVEREST_REF)
 
 .PHONY: load-openeverest-controller-image
 load-openeverest-controller-image: ## Import the OpenEverest controller image into the k3d cluster.

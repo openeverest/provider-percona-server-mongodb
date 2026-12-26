@@ -958,12 +958,15 @@ spec:
                         min: 0.6
                     disk:
                       fieldParams:
-                        helperText: Leave empty to match the nodes.
+                        helperText: Leave empty to match the nodes. Required with a hidden storage class.
                         label: Hidden disk
                         unit: Gi
                       path: spec.components.hidden.storage.size
                       uiType: quantity
                       validation:
+                        celExpressions:
+                          - celExpr: '!has(spec.components.hidden.storage.storageClass) || spec.components.hidden.storage.storageClass == '''' || has(spec.components.hidden.storage.size)'
+                            message: Set the hidden disk to use a hidden storage class
                         int: true
                         min: 1
                         modes:
