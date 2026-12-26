@@ -467,6 +467,14 @@ func TestApplyPMMBindings(t *testing.T) {
 	t.Run("adopting a cluster without monitoring explicitly disables live PMM", func(t *testing.T) {
 		t.Parallel()
 
+		// The v1 to v2 migration hands the cluster over by making the
+		// Instance its controller: Apply refuses an object the Instance
+		// does not control (openeverest/openeverest#3928).
+		live := livePSMDB(psmdbv1.AppStateReady, false, false)
+		live.OwnerReferences = []metav1.OwnerReference{{
+			APIVersion: corev1alpha1.GroupVersion.String(), Kind: "Instance",
+			Name: bindingTestInstance, UID: "uid", Controller: new(true),
+		}}
 		var applied map[string]any
 		c, _ := bindingContextWith(t, interceptor.Funcs{
 			Apply: func(_ context.Context, _ client.WithWatch, cfg runtime.ApplyConfiguration, _ ...client.ApplyOption) error {
@@ -476,7 +484,7 @@ func TestApplyPMMBindings(t *testing.T) {
 				}
 				return json.Unmarshal(data, &applied)
 			},
-		}, "1G", nil, livePSMDB(psmdbv1.AppStateReady, false, false))
+		}, "1G", nil, live)
 		psmdb := &psmdbv1.PerconaServerMongoDB{ObjectMeta: c.ObjectMeta(bindingTestInstance)}
 
 		require.Nil(t, c.Instance().Spec.Monitoring)
