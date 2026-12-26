@@ -599,6 +599,30 @@ func TestBackupStorageStatuses(t *testing.T) {
 				{Name: "s2"},
 			},
 		},
+		{
+			name: "an in-place restore stops the window until the next Backup",
+			objects: []client.Object{
+				mkOpBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z"), mkTime("2026-07-01T10:00:00Z")),
+				mkBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z")),
+				&backupv1alpha1.Restore{
+					ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "ns"},
+					Spec:       backupv1alpha1.RestoreSpec{InstanceRef: commonv1alpha1.ObjectRef{Name: "db"}},
+					Status: backupv1alpha1.RestoreStatus{
+						State:       backupv1alpha1.RestoreStateSucceeded,
+						CompletedAt: mkTime("2026-07-01T10:01:00Z"),
+					},
+				},
+			},
+			want: []corev1alpha1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+					EarliestRestorableTime: mkTime("2026-07-01T09:00:00Z"),
+					LatestRestorableTime:   mkTime("2026-07-01T10:00:00Z"),
+					State:                  corev1alpha1.PITRStateAvailable,
+					Reason:                 pitrReasonBackupRequired,
+				}},
+				{Name: "s2"},
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -610,6 +634,9 @@ func TestBackupStorageStatuses(t *testing.T) {
 			fakeClient := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, backupInstanceIndex).
+				WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+					return []string{obj.(*backupv1alpha1.Restore).Spec.InstanceRef.Name}
+				}).
 				WithObjects(append([]client.Object{instance}, tc.objects...)...).
 				Build()
 			c := controller.NewContext(context.Background(), fakeClient, instance, "percona-server-mongodb")

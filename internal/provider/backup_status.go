@@ -34,6 +34,9 @@ import (
 const (
 	pitrReasonWindowAvailable = "WindowAvailable"
 	pitrReasonNoBackups       = "NoRestorableBackup"
+	// pitrReasonBackupRequired: the window is restorable, but it stopped moving
+	// at the last in-place restore and needs a new backup to resume.
+	pitrReasonBackupRequired = "BackupRequired"
 )
 
 var _ controller.InstanceBackupStatusReporter = (*PSMDBProvider)(nil)
@@ -58,12 +61,17 @@ func (p *PSMDBProvider) BackupStorageStatuses(c *controller.Context) ([]corev1al
 	if err != nil {
 		return nil, err
 	}
+	restores, err := c.RestoresForInstance()
+	if err != nil {
+		return nil, err
+	}
+	restoredAt := lastRestoreCompletedAt(restores)
 
 	out := make([]corev1alpha1.InstanceBackupStorageStatus, 0, len(backupCfg.Storages))
 	for _, s := range backupCfg.Storages {
 		entry := corev1alpha1.InstanceBackupStorageStatus{Name: s.StorageRef.Name}
 		if s.PITR != nil && s.PITR.Enabled {
-			entry.PITR = pitrWindow(pitrSources(instanceBackups, list.Items, s.StorageRef.Name))
+			entry.PITR = pitrWindow(pitrSources(instanceBackups, list.Items, s.StorageRef.Name), restoredAt)
 		}
 		out = append(out, entry)
 	}
@@ -147,6 +155,22 @@ func pitrSources(instanceBackups []backupv1alpha1.Backup, operatorBackups []psmd
 	return out
 }
 
+// lastRestoreCompletedAt returns when the newest Succeeded in-place restore
+// finished, nil when there was none.
+func lastRestoreCompletedAt(restores []backupv1alpha1.Restore) *metav1.Time {
+	var last *metav1.Time
+	for i := range restores {
+		st := &restores[i].Status
+		if st.State != backupv1alpha1.RestoreStateSucceeded || st.CompletedAt == nil {
+			continue
+		}
+		if last == nil || last.Before(st.CompletedAt) {
+			last = st.CompletedAt
+		}
+	}
+	return last
+}
+
 // pitrWindow derives the recovery window from the backups a point-in-time
 // restore can actually use as a base.
 //
@@ -164,7 +188,24 @@ func pitrSources(instanceBackups []backupv1alpha1.Backup, operatorBackups []psmd
 // and the maximum is equivalent, while staying correct in the interval before a
 // brand-new backup has been stamped. A latest that has not reached the earliest
 // base is not a window: nothing before that base can be replayed.
-func pitrWindow(backups []pitrSource) *corev1alpha1.InstanceBackupStoragePITRStatus {
+//
+// An in-place restore ends the oplog stream: PBM stores nothing more until a
+// new backup completes. Until then the window stays where the restore left it,
+// and the entry asks for a backup. After that the window starts at the new
+// backup, because the time between the two streams cannot be restored.
+func pitrWindow(backups []pitrSource, restoredAt *metav1.Time) *corev1alpha1.InstanceBackupStoragePITRStatus {
+	backupRequired := false
+	if restoredAt != nil && len(backups) > 0 {
+		first := sort.Search(len(backups), func(i int) bool {
+			return restoredAt.Before(&backups[i].completedAt)
+		})
+		if first < len(backups) {
+			backups = backups[first:]
+		} else {
+			backupRequired = true
+		}
+	}
+
 	if len(backups) == 0 {
 		return &corev1alpha1.InstanceBackupStoragePITRStatus{
 			State:   corev1alpha1.PITRStateUnavailable,
@@ -191,10 +232,15 @@ func pitrWindow(backups []pitrSource) *corev1alpha1.InstanceBackupStoragePITRSta
 		}
 	}
 
-	return &corev1alpha1.InstanceBackupStoragePITRStatus{
+	window := &corev1alpha1.InstanceBackupStoragePITRStatus{
 		EarliestRestorableTime: &earliest,
 		LatestRestorableTime:   latest,
 		State:                  corev1alpha1.PITRStateAvailable,
 		Reason:                 pitrReasonWindowAvailable,
 	}
+	if backupRequired {
+		window.Reason = pitrReasonBackupRequired
+		window.Message = "Point-in-time recovery stopped at the last restore. Take a new backup to resume it"
+	}
+	return window
 }
