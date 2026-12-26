@@ -3,16 +3,60 @@
 
 # Topology configuration: which components are used and their defaults.
 # parametersSchema references a Go type in definition/types/ for topology parameters.
+#
+# Defaults (spec 015). A component's defaults: block carries what the
+# provider falls back to when the field is unset; the provider-sdk compiles
+# these blocks into schema defaults in a later release. Only shape and
+# placement are defaulted, plus the backup agent's documented sidecar
+# limits. Capacity that depends on the workload never is:
+#   - storage.size is required for the engine and the config servers;
+#   - resources left unset, or {}, ask for no requests and no limits.
+#     Set, they must carry limits.memory, and no request may exceed its
+#     limit.
+# The capacity defaultValues in the UI form below only pre-fill it. They
+# equal the chart's default ClusterInstancePreset for this topology, the one
+# with default: true in the chart's values.yaml, which is v1's "small" size.
+# TestDefaultSourcesAgree checks the form against that preset, and the
+# defaults: blocks and the form's shape values against what Sync does. The
+# form requires no field that may be absent, such as the limits or the
+# storage class.
+# numShards defaults to 2 through its parameters schema.
+#
+# Each core-typed group of each component is in one of these classes:
+#   - defaultable: absent gets the default; set, the value replaces it
+#     whole, so {} asks for no limits or places the pods anywhere;
+#   - no limits: absent and {} both ask for no requests and no limits;
+#   - required: the Instance must set it;
+#   - follows the engine: unset leaves take the engine's, so {} means the
+#     same as absent. The group never gets a default, in the UI form either.
+#
+#   component     resources   storage.size  schedulingPolicy
+#   engine        no limits   required      defaultable
+#   proxy         no limits   -             defaultable
+#   configServer  no limits   required      defaultable
+#   backupAgent   defaultable -             -
+#
+# The default schedulingPolicy is v1's default pod scheduling policy: it
+# prefers one pod per node, so a minimal Instance still schedules on a
+# single-node cluster. A pod (anti-)affinity term that selects no pods, like
+# its own, selects the component's pods (the way topology spread
+# constraints do), so it can be written once for every Instance.
 config:
   parametersSchema: ShardedTopologyParameters
   components:
     engine:
       defaults:
         replicas: 3
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
       # No service: shards are not exposed directly, clients reach them
       # through mongos, and configureReplsets passes nil for a sharded engine.
       supportedFields:
-        required: [storage]
         properties:
           # The engine image comes from image, else version, else the bundle.
           version: {}
@@ -26,6 +70,15 @@ config:
               affinity: {}
               topologySpreadConstraints: {}
     proxy:
+      defaults:
+        replicas: 3
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
       # mongos routes; it holds no data, so no storage.
       supportedFields:
         properties:
@@ -38,9 +91,17 @@ config:
               topologySpreadConstraints: {}
           service: {}
     configServer:
+      defaults:
+        replicas: 3
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
       # Internal to the cluster, so no service.
       supportedFields:
-        required: [storage]
         properties:
           storage: {}
           resources: {}
@@ -52,8 +113,12 @@ config:
               topologySpreadConstraints: {}
     backupAgent:
       optional: true
-      # The PBM sidecar's resources default to 1G memory / 300m CPU
-      # (buildBackupSpec) but can be overridden here.
+      # The PBM sidecar's resources (buildBackupSpec).
+      defaults:
+        resources:
+          limits:
+            cpu: 300m
+            memory: 1G
       supportedFields:
         properties:
           resources: {}
@@ -125,7 +190,7 @@ ui:
                   path: "spec.topology.parameters.numShards"
                   fieldParams:
                     label: "Nº of shards"
-                    defaultValue: 1
+                    defaultValue: 2
                   validation:
                     required: true
                     min: 1
@@ -162,22 +227,25 @@ ui:
                       uiType: quantity
                       fieldParams:
                         label: "CPU"
+                        helperText: "Leave empty for no limits."
                         defaultValue: 1
                         step: 1
                       validation:
                         min: 0.6
-                        required: true
                     memory:
                       path: "spec.components.engine.resources.limits.memory"
                       uiType: quantity
                       fieldParams:
                         label: "Memory"
+                        helperText: "Leave empty for no limits."
                         defaultValue: 4
                         step: 0.1
                         unit: "Gi"
                       validation:
                         min: 0.512
-                        required: true
+                        celExpressions:
+                          - celExpr: "!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)"
+                            message: "Set a memory limit too: a CPU limit alone isn't accepted"
                     disk:
                       path: "spec.components.engine.storage.size"
                       uiType: quantity
@@ -192,7 +260,7 @@ ui:
                         modes:
                           edit:
                             celExpressions:
-                              - celExpr: "spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)"
+                              - celExpr: "!has(original.spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)"
                                 message: "Enable Allow storage shrink before decreasing disk size"
                   componentsOrder:
                     - cpu
@@ -203,6 +271,7 @@ ui:
                   path: spec.components.engine.storage.storageClass
                   fieldParams:
                     label: "Storage class"
+                    helperText: "Leave empty for the cluster's default storage class."
                     modes:
                       edit:
                         disabled: true
@@ -250,30 +319,31 @@ ui:
                       uiType: quantity
                       fieldParams:
                         label: "CPU"
+                        helperText: "Leave empty for no limits."
                         defaultValue: 1
                         step: 1
                       validation:
                         min: 0.6
-                        required: true
                     memory:
                       path: "spec.components.configServer.resources.limits.memory"
                       uiType: quantity
                       fieldParams:
                         label: "Memory"
+                        helperText: "Leave empty for no limits."
                         defaultValue: 2
                         step: 0.1
                         unit: "Gi"
                       validation:
                         min: 0.512
-                        required: true
+                        celExpressions:
+                          - celExpr: "!has(spec.components.configServer.resources.limits.cpu) || has(spec.components.configServer.resources.limits.memory)"
+                            message: "Set a memory limit too: a CPU limit alone isn't accepted"
                     disk:
                       path: "spec.components.configServer.storage.size"
                       uiType: quantity
                       fieldParams:
                         label: "Disk"
-                        # Matches the size the provider falls back to when none is
-                        # set, so instances created without it keep their volumes.
-                        defaultValue: 10
+                        defaultValue: 25
                         unit: "Gi"
                       validation:
                         min: 1
@@ -293,13 +363,12 @@ ui:
                   path: spec.components.configServer.storage.storageClass
                   fieldParams:
                     label: "Storage class"
+                    helperText: "Leave empty for the cluster's default storage class."
                     modes:
                       edit:
                         disabled: true
                       restore:
                         disabled: true
-                  validation:
-                    required: true
                   dataSource:
                     provider: storageClasses
               componentsOrder:
@@ -397,22 +466,22 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "CPU"
+                helperText: "Leave empty for no limits."
                 defaultValue: 1
                 step: 1
               validation:
                 min: 0
-                required: true
             memory:
               path: "spec.components.proxy.resources.limits.memory"
               uiType: quantity
               fieldParams:
                 label: "Memory"
+                helperText: "Leave empty for no limits."
                 defaultValue: 2
                 step: 0.1
                 unit: "Gi"
               validation:
                 min: 0
-                required: true
           componentsOrder:
             - cpu
             - memory

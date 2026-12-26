@@ -122,10 +122,7 @@ func getPMMResources(
 	requested corev1.ResourceRequirements,
 ) (corev1.ResourceRequirements, error) {
 	engine := c.Instance().Spec.Components[common.ComponentEngine]
-	engineMemoryLimits := resource.Quantity{}
-	if engine.Resources != nil {
-		engineMemoryLimits = engine.Resources.Limits[corev1.ResourceMemory]
-	}
+	engineMemoryLimits := engine.Resources.Limits[corev1.ResourceMemory]
 
 	var defaultResources corev1.ResourceRequirements
 

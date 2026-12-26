@@ -1,0 +1,29 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: test-psmdb-minimal-rs
+spec:
+  replsets:
+  - name: rs0
+    size: 3
+    hidden:
+      enabled: true
+      size: 2
+      (resources.limits == null): true
+      (resources.requests == null): true
+      volumeSpec:
+        persistentVolumeClaim:
+          resources:
+            requests:
+              storage: 30Gi
+      affinity:
+        (antiAffinityTopologyKey == null): true
+        advanced:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 1
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: test-psmdb-minimal-rs

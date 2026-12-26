@@ -203,6 +203,15 @@ jobs:
       suite: hidden
     secrets: inherit
 
+  test-integration-core-defaults:
+    name: Integration / core defaults
+    needs: [lint, build, verify]
+    uses: ./.github/workflows/integration-test.yaml
+    with:
+      make_target: test-integration-core-defaults
+      suite: defaults
+    secrets: inherit
+
   test-integration-monitoring-bindings:
     name: Integration / monitoring bindings
     needs: [lint, build, verify]

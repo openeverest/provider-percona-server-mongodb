@@ -383,10 +383,16 @@ func TestHiddenScheduling(t *testing.T) {
 		check  func(t *testing.T, az psmdbv1.MultiAZ)
 	}{
 		{
-			name: "one hidden member per node by default",
+			name: "one hidden member per node preferred by default",
 			check: func(t *testing.T, az psmdbv1.MultiAZ) {
 				require.NotNil(t, az.Affinity)
-				assert.Equal(t, pointer.ToString(corev1.LabelHostname), az.Affinity.TopologyKey)
+				require.NotNil(t, az.Affinity.Advanced)
+				require.NotNil(t, az.Affinity.Advanced.PodAntiAffinity)
+				terms := az.Affinity.Advanced.PodAntiAffinity.PreferredDuringSchedulingIgnoredDuringExecution
+				require.Len(t, terms, 1)
+				assert.Equal(t, corev1.LabelHostname, terms[0].PodAffinityTerm.TopologyKey)
+				require.NotNil(t, terms[0].PodAffinityTerm.LabelSelector)
+				assert.Equal(t, "hidden", terms[0].PodAffinityTerm.LabelSelector.MatchLabels["app.kubernetes.io/component"])
 			},
 		},
 		{

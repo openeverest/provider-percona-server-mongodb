@@ -22,8 +22,8 @@ import (
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -78,8 +78,7 @@ func defaultSpec() psmdbv1.PerconaServerMongoDBSpec {
 						PersistentVolumeClaimSpec: &corev1.PersistentVolumeClaimSpec{
 							Resources: corev1.VolumeResourceRequirements{
 								Requests: corev1.ResourceList{
-									// TODO: set storage size
-									corev1.ResourceStorage: resource.MustParse("10Gi"),
+									corev1.ResourceStorage: legacyStorageSize.DeepCopy(),
 								},
 							},
 						},
@@ -236,6 +235,22 @@ func SyncPSMDB(c *controller.Context) error {
 			return err
 		}
 		psmdb.Spec.Sharding.Mongos = mongos
+	}
+	live, err := liveEngine(c)
+	if err != nil {
+		return err
+	}
+	holds, err := holdStorage(c, live)
+	if err != nil {
+		return fmt.Errorf("compare storage with the volumes: %w", err)
+	}
+	applyStorageHolds(psmdb, holds)
+	for _, hold := range holds {
+		if hold.reason == reasonStorageSizeRequired {
+			// LEGACY (spec 015, E6): the Context offers no Event recorder,
+			// so the size to write is logged; Validate warns too.
+			log.FromContext(c.Context()).Info(hold.message, "component", hold.component, "size", hold.held.String())
+		}
 	}
 	applyScheduling(c, psmdb)
 	labelPods(c, psmdb)
@@ -646,6 +661,8 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 			// Deployments are read to discover the running operator version,
 			// StatefulSets to tell whether the cluster has rolled out.
 			appsv1.AddToScheme,
+			// StorageClasses tell whether volumes can be expanded.
+			storagev1.AddToScheme,
 		},
 		WatchConfigs: []controller.WatchConfig{
 			// Watch owned PSMDB resources - only trigger on spec changes

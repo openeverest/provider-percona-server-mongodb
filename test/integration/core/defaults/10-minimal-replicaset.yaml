@@ -1,0 +1,16 @@
+# The smallest replica-set Instance: the engine, with nothing set but the
+# storage size it requires.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-psmdb-minimal-rs
+spec:
+  providerRef:
+    name: percona-server-mongodb
+  topology:
+    type: replicaSet
+  components:
+    engine:
+      type: mongod
+      storage:
+        size: 30Gi

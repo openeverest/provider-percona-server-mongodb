@@ -136,9 +136,21 @@ openeverest:
 # Each preset must have 'name', 'enabled', and 'spec' fields.
 # The 'spec' field contains the full ClusterInstancePresetSpec.
 # Note: The provider shortName will be automatically added to each preset name.
+# 'default: true' makes a preset the default preset for its topology: at
+# most one per topology, and it must set spec.topology.type. It takes
+# effect once the provider names it in the Provider's
+# topologies.<name>.defaultPreset, which needs an OpenEverest core release
+# with that field; until then the chart only checks these rules.
+# OpenEverest itself defaults no capacity: an Instance without a preset must
+# set storage.size, and its resources are unlimited unless it sets them.
+# The default presets below are v1's "small" size, and the UI form
+# pre-fills the same values.
+# A pod anti-affinity term without a labelSelector, like the ones below,
+# selects the pods of its own component.
 presets:
     - name: replicaset
       enabled: true
+      default: true
       spec:
         providerRef:
           name: percona-server-mongodb
@@ -166,6 +178,7 @@ presets:
               serviceType: ClusterIP
     - name: sharded
       enabled: true
+      default: true
       spec:
         providerRef:
           name: percona-server-mongodb
@@ -213,7 +226,7 @@ presets:
                 cpu: "1"
                 memory: 2Gi
             storage:
-              size: 10Gi
+              size: 25Gi
               # storageClass: ""  # Specify a storage class if you want to set the default
 
 # -- Additional environment variables to set on the provider container

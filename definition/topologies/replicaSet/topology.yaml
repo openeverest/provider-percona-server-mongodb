@@ -4,16 +4,61 @@
 # Topology configuration: which components are used and their defaults.
 # Reference a Go type from definition/types/ via parametersSchema if the
 # topology has parameters.
+#
+# Defaults (spec 015). A component's defaults: block carries what the
+# provider falls back to when the field is unset; the provider-sdk compiles
+# these blocks into schema defaults in a later release. Only shape and
+# placement are defaulted, plus the backup agent's documented sidecar
+# limits. Capacity that depends on the workload never is:
+#   - storage.size is required for the engine;
+#   - resources left unset, or {}, ask for no requests and no limits.
+#     Set, they must carry limits.memory, and no request may exceed its
+#     limit.
+# The capacity defaultValues in the UI form below only pre-fill it. They
+# equal the chart's default ClusterInstancePreset for this topology, the one
+# with default: true in the chart's values.yaml, which is v1's "small" size.
+# TestDefaultSourcesAgree checks the form against that preset, and the
+# defaults: blocks and the form's shape values against what Sync does. The
+# form requires no field that may be absent, such as the limits or the
+# storage class.
+#
+# Each core-typed group of each component is in one of these classes:
+#   - defaultable: absent gets the default; set, the value replaces it
+#     whole, so {} asks for no limits or places the pods anywhere;
+#   - no limits: absent and {} both ask for no requests and no limits;
+#   - required: the Instance must set it;
+#   - follows the engine: unset leaves take the engine's, so {} means the
+#     same as absent. The group never gets a default, in the UI form either.
+#
+#   component    resources           storage.size        schedulingPolicy
+#   engine       no limits           required            defaultable
+#   hidden       follows the engine  follows the engine  defaultable
+#   backupAgent  defaultable         -                   -
+#
+# The hidden replicas defaultValue (2) is a wizard-only convenience for when
+# the toggle is switched on: absent, hidden members are off.
+#
+# The default schedulingPolicy is v1's default pod scheduling policy: it
+# prefers one pod per node, so a minimal Instance still schedules on a
+# single-node cluster. A pod (anti-)affinity term that selects no pods, like
+# its own, selects the component's pods (the way topology spread
+# constraints do), so it can be written once for every Instance.
 config:
   components:
     engine:
       defaults:
         replicas: 3
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
       # Declared fields are the ones configureReplsets actually reads. The
       # replica set is the client entry point here, so service applies --
       # unlike in the sharded topology, where clients reach shards via mongos.
       supportedFields:
-        required: [storage]
         properties:
           # The engine image comes from image, else version, else the bundle.
           version: {}
@@ -31,7 +76,15 @@ config:
       optional: true
       # Hidden members: full copies of the data that vote but that clients
       # never see and that never become primary. Unset resources and storage
-      # match the engine's.
+      # match the engine's, so they have no defaults: see above.
+      defaults:
+        schedulingPolicy:
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
       supportedFields:
         properties:
           storage: {}
@@ -43,8 +96,12 @@ config:
               topologySpreadConstraints: {}
     backupAgent:
       optional: true
-      # The PBM sidecar's resources default to 1G memory / 300m CPU
-      # (buildBackupSpec) but can be overridden here.
+      # The PBM sidecar's resources (buildBackupSpec).
+      defaults:
+        resources:
+          limits:
+            cpu: 300m
+            memory: 1G
       supportedFields:
         properties:
           resources: {}
@@ -132,22 +189,25 @@ ui:
                   uiType: quantity
                   fieldParams:
                     label: "CPU"
+                    helperText: "Leave empty for no limits."
                     defaultValue: 1
                     step: 1
                   validation:
                     min: 0.6
-                    required: true
                 memory:
                   path: "spec.components.engine.resources.limits.memory"
                   uiType: quantity
                   fieldParams:
                     label: "Memory"
+                    helperText: "Leave empty for no limits."
                     defaultValue: 4
                     step: 0.1
                     unit: "Gi"
                   validation:
                     min: 0.512
-                    required: true
+                    celExpressions:
+                      - celExpr: "!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)"
+                        message: "Set a memory limit too: a CPU limit alone isn't accepted"
                 disk:
                   path: "spec.components.engine.storage.size"
                   uiType: quantity
@@ -162,7 +222,7 @@ ui:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: "spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)"
+                          - celExpr: "!has(original.spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size || (has(spec.parameters) && has(spec.parameters.storageScaling) && spec.parameters.storageScaling.enableVolumeShrink == true)"
                             message: "Enable Allow storage shrink before decreasing disk size"
               componentsOrder:
                 - cpu
@@ -176,6 +236,7 @@ ui:
           path: spec.components.engine.storage.storageClass
           fieldParams:
             label: "Storage class"
+            helperText: "Leave empty for the cluster's default storage class."
             modes:
               edit:
                 disabled: true
@@ -205,6 +266,9 @@ ui:
                     message: "Hidden nodes vote in elections, so add them in pairs to keep an odd number of voters"
                   - celExpr: "spec.components.engine.replicas + spec.components.hidden.replicas <= 7"
                     message: "Nodes and hidden nodes together can't exceed 7, the maximum number of voting members"
+            # resources and storage follow absence (see the defaults note at the
+            # top): the form leaves them empty, and the members then match the
+            # engine's, field by field.
             resources:
               uiType: group
               groupType: line
@@ -214,33 +278,30 @@ ui:
                   uiType: quantity
                   fieldParams:
                     label: "Hidden CPU"
-                    defaultValue: 1
+                    helperText: "Leave empty to match the nodes."
                     step: 1
                   validation:
                     min: 0.6
-                    required: true
                 memory:
                   path: "spec.components.hidden.resources.limits.memory"
                   uiType: quantity
                   fieldParams:
                     label: "Hidden memory"
-                    defaultValue: 4
+                    helperText: "Leave empty to match the nodes."
                     step: 0.1
                     unit: "Gi"
                   validation:
                     min: 0.512
-                    required: true
                 disk:
                   path: "spec.components.hidden.storage.size"
                   uiType: quantity
                   fieldParams:
                     label: "Hidden disk"
-                    defaultValue: 25
+                    helperText: "Leave empty to match the nodes."
                     unit: "Gi"
                   validation:
                     min: 1
                     int: true
-                    required: true
                     modes:
                       edit:
                         celExpressions:
@@ -255,8 +316,8 @@ ui:
               path: spec.components.hidden.storage.storageClass
               fieldParams:
                 label: "Hidden storage class"
+                helperText: "Leave empty to match the nodes."
               validation:
-                required: true
                 modes:
                   edit:
                     celExpressions:

@@ -40,6 +40,28 @@ const (
 	defaultNumShards int32 = 2
 )
 
+// legacyStorageSize is the data volume an earlier release gave a component
+// whose storage set no size.
+//
+// LEGACY (spec 015, E6): storage.size is required from v2.0.0 GA, so only an
+// Instance stored before then can lack one. Sync keeps such a component at
+// the size its volumes hold, this one when it holds none, logs the size to
+// write, and warns through Validate (see holdStorage). Remove it, with the rest of the
+// legacy path, once the provider's minimum upgradable release is past the
+// last one that admitted an Instance without a size.
+var legacyStorageSize = resource.MustParse("10Gi")
+
+// limits are resource requirements limiting CPU and memory only, so the
+// requests default to the same values.
+func limits(cpu, memory string) corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{
+		Limits: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse(cpu),
+			corev1.ResourceMemory: resource.MustParse(memory),
+		},
+	}
+}
+
 // isSharded reports whether the instance asks for the sharded topology.
 func isSharded(c *controller.Context) bool {
 	return c.Instance().GetTopologyType() == string(definition.TopologyTypeSharded)
@@ -128,15 +150,16 @@ func mongodResources(resources *corev1.ResourceRequirements) corev1.ResourceRequ
 	return out
 }
 
-// mongodVolume builds the data volume of mongod pods, 10Gi on the default
-// storage class unless the storage says otherwise.
+// mongodVolume builds the data volume of mongod pods: the size the storage
+// sets, on its storage class or the cluster's default. Validate requires the
+// size; only a legacy Instance lacks one (see legacyStorageSize).
 func mongodVolume(storage *corev1alpha1.Storage) *psmdbv1.VolumeSpec {
 	volume := &psmdbv1.VolumeSpec{
 		PersistentVolumeClaim: psmdbv1.PVCSpec{
 			PersistentVolumeClaimSpec: &corev1.PersistentVolumeClaimSpec{
 				Resources: corev1.VolumeResourceRequirements{
 					Requests: corev1.ResourceList{
-						corev1.ResourceStorage: resource.MustParse("10Gi"),
+						corev1.ResourceStorage: legacyStorageSize.DeepCopy(),
 					},
 				},
 			},
@@ -235,7 +258,8 @@ func configureConfigServerReplset(c *controller.Context) (*psmdbv1.ReplsetSpec, 
 	// TODO: check if this is okay. It adds the configuration, expose.type,
 	// name, podDisruptionBudget that we didn't have in the everest operator
 	// Config servers should never be exposed directly - they are internal infrastructure
-	rs := configureReplset("configsvr", configServerReplicas(c), cfgSrv.Resources, cfgSrv.Storage, false, config, nil)
+	rs := configureReplset("configsvr", configServerReplicas(c),
+		cfgSrv.Resources, cfgSrv.Storage, false, config, nil)
 	if err := keepCurrentConfigServerStorageClass(c, rs); err != nil {
 		return nil, err
 	}

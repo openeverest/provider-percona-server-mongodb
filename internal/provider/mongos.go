@@ -19,7 +19,6 @@ import (
 	"github.com/openeverest/provider-percona-server-mongodb/definition/components"
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
-	corev1 "k8s.io/api/core/v1"
 )
 
 // defaultMongosSize is the number of mongos routers of a sharded instance
@@ -49,34 +48,12 @@ func configureMongos(c *controller.Context) (*psmdbv1.MongosSpec, error) {
 	mongosSpec := &psmdbv1.MongosSpec{
 		Size: mongosReplicas(c),
 		MultiAZ: psmdbv1.MultiAZ{
-			Resources: corev1.ResourceRequirements{
-				Limits: corev1.ResourceList{},
-			},
+			Resources: mongodResources(proxy.Resources),
 		},
 	}
 
 	if config != "" {
 		mongosSpec.Configuration = psmdbv1.MongoConfiguration(config)
-	}
-
-	if proxy.Resources != nil {
-		if proxy.Resources.Limits != nil {
-			if !proxy.Resources.Limits.Cpu().IsZero() {
-				mongosSpec.Resources.Limits[corev1.ResourceCPU] = *proxy.Resources.Limits.Cpu()
-			}
-			if !proxy.Resources.Limits.Memory().IsZero() {
-				mongosSpec.Resources.Limits[corev1.ResourceMemory] = *proxy.Resources.Limits.Memory()
-			}
-		}
-		if proxy.Resources.Requests != nil {
-			mongosSpec.Resources.Requests = corev1.ResourceList{}
-			if !proxy.Resources.Requests.Cpu().IsZero() {
-				mongosSpec.Resources.Requests[corev1.ResourceCPU] = *proxy.Resources.Requests.Cpu()
-			}
-			if !proxy.Resources.Requests.Memory().IsZero() {
-				mongosSpec.Resources.Requests[corev1.ResourceMemory] = *proxy.Resources.Requests.Memory()
-			}
-		}
 	}
 
 	// Configure service exposure

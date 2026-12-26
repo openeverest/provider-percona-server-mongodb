@@ -1,0 +1,22 @@
+# The smallest sharded Instance: its required components, with nothing set
+# but the storage sizes they require.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-psmdb-minimal-sh
+spec:
+  providerRef:
+    name: percona-server-mongodb
+  topology:
+    type: sharded
+  components:
+    engine:
+      type: mongod
+      storage:
+        size: 30Gi
+    configServer:
+      type: mongod
+      storage:
+        size: 30Gi
+    proxy:
+      type: mongod

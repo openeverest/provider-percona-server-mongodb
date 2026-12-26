@@ -15,6 +15,7 @@
 package provider
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/AlekSi/pointer"
@@ -43,6 +44,11 @@ func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*core
 		mutate(&c)
 		in.Spec.Components[name] = c
 	}
+}
+
+// sizedOnly is a component that sets nothing but its storage size.
+func sizedOnly(size string) corev1alpha1.ComponentSpec {
+	return corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse(size)}}
 }
 
 // parameters sets the Instance's parameters to raw.
@@ -88,11 +94,81 @@ func TestValidate(t *testing.T) {
 			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = pointer.ToInt32(0) }),
 			want:    []string{"spec.components[engine].replicas"},
 		},
+		// Replicas and resources left unset get the provider's default and
+		// no limits; the storage size is required (spec 015, E2).
+		{
+			name:    "minimal replica set",
+			fixture: replicaSetFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: sizedOnly("25Gi")}
+			},
+		},
+		{
+			name:    "minimal sharded cluster",
+			fixture: shardedFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Topology.Parameters = nil
+				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+					common.ComponentEngine:       sizedOnly("25Gi"),
+					common.ComponentConfigServer: sizedOnly("25Gi"),
+					common.ComponentProxy:        {},
+				}
+			},
+		},
 		{
 			name:    "engine without storage",
 			fixture: replicaSetFixture,
 			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
-			want:    []string{"spec.components[engine].storage"},
+			want:    []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:    "engine storage without a size",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = &corev1alpha1.Storage{}
+			}),
+			want: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			// Every release since v0.2.0 required the engine's size, so a
+			// stored Instance is no exception.
+			name:    "stored engine storage without a size",
+			fixture: replicaSetFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.ResourceVersion = "42"
+				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+			},
+			want: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:    "engine without replicas",
+			fixture: replicaSetFixture,
+			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+		},
+		{
+			name:    "config server without replicas",
+			fixture: shardedFixture,
+			mutate:  component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+		},
+		{
+			name:    "config server storage without a size",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = &corev1alpha1.Storage{}
+			}),
+			want: []string{"spec.components[configServer].storage.size"},
+		},
+		{
+			// LEGACY: a stored Instance, as Validate sees it before a Sync,
+			// keeps the size its volumes hold.
+			name:    "stored config server storage without a size",
+			fixture: shardedFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.ResourceVersion = "42"
+				component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+					c.Storage = &corev1alpha1.Storage{}
+				})(in)
+			},
 		},
 		{
 			name:    "replica set engine at v1 minimums",
@@ -143,10 +219,17 @@ func TestValidate(t *testing.T) {
 			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
-			name:    "engine without limits",
+			name:    "engine without resources",
 			fixture: replicaSetFixture,
 			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Resources = nil }),
-			want:    []string{"spec.components[engine].resources.limits"},
+		},
+		{
+			// {} asks for no limits.
+			name:    "engine without limits",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{}
+			}),
 		},
 		{
 			name:    "engine limits too small or missing",
@@ -155,9 +238,89 @@ func TestValidate(t *testing.T) {
 				c.Resources.Limits = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}
 			}),
 			want: []string{
-				"spec.components[engine].resources.limits[cpu]",
 				"spec.components[engine].resources.limits[memory]",
+				"spec.components[engine].resources.limits[cpu]",
 			},
+		},
+		{
+			// Requests alone would leave mongod without a memory limit.
+			name:    "engine requests without a memory limit",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+				}
+			}),
+			want: []string{"spec.components[engine].resources.limits[memory]"},
+		},
+		{
+			name:    "engine with a memory limit only",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
+				}
+			}),
+		},
+		{
+			name:    "config server CPU limit without a memory limit",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+				}
+			}),
+			want: []string{"spec.components[configServer].resources.limits[memory]"},
+		},
+		{
+			name:    "config server without limits",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{}
+			}),
+		},
+		{
+			// mongos holds no data: its memory limit stays optional.
+			name:    "mongos CPU limit only",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+				}
+			}),
+		},
+		{
+			name:    "engine requests above limits",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources.Requests = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")}
+			}),
+			want: []string{"spec.components[engine].resources.requests[memory]"},
+		},
+		{
+			name:    "mongos requests above limits",
+			fixture: shardedFixture,
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{
+					Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+				}
+			}),
+			want: []string{"spec.components[proxy].resources.requests[cpu]"},
+		},
+		{
+			// Hidden members take the limits they leave unset from the engine.
+			name:    "hidden requests above the engine's limits",
+			fixture: replicaSetFixture,
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+					Replicas: pointer.ToInt32(2),
+					Resources: &corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
+					},
+				}
+			},
+			want: []string{"spec.components[hidden].resources.requests[memory]"},
 		},
 		{
 			name:    "unsupported engine service type",
@@ -508,6 +671,85 @@ func TestValidateTLSTransition(t *testing.T) {
 				got = append(got, err.Field)
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
+		})
+	}
+}
+
+// TestValidateLegacyStorageSize runs the pipeline as admission and Sync do on
+// a sharded Instance whose config servers may set no storage size,
+// which releases before v2.0.0 accepted.
+func TestValidateLegacyStorageSize(t *testing.T) {
+	t.Parallel()
+	v := validationtest.New(t, NewPSMDBProviderInterface(), providerSpecPath)
+	// withSize is the fixture whose config servers set size, or no size
+	// when it is empty. The stored one has been reconciled.
+	withSize := func(size string, stored bool) *corev1alpha1.Instance {
+		in := validationtest.Load(t, shardedFixture)
+		component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+			c.Storage = &corev1alpha1.Storage{}
+			if size != "" {
+				c.Storage.Size = resource.MustParse(size)
+			}
+		})(in)
+		if stored {
+			in.ResourceVersion = "42"
+		}
+		return in
+	}
+
+	tests := []struct {
+		name     string
+		old      *corev1alpha1.Instance
+		in       *corev1alpha1.Instance
+		want     []string
+		warnings bool
+	}{
+		{
+			// As before each Sync, which stalls nothing.
+			name:     "legacy Instance synced",
+			in:       withSize("", true),
+			warnings: true,
+		},
+		{
+			name: "new Instance",
+			in:   withSize("", false),
+			want: []string{"spec.components[configServer].storage.size"},
+		},
+		{
+			name:     "legacy Instance edited",
+			old:      withSize("", true),
+			in:       withSize("", true),
+			warnings: true,
+		},
+		{
+			name: "legacy Instance given its size",
+			old:  withSize("", true),
+			in:   withSize("10Gi", true),
+		},
+		{
+			name: "size removed",
+			old:  withSize("25Gi", true),
+			in:   withSize("", true),
+			want: []string{"spec.components[configServer].storage.size"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			res := v.Run(tt.in, tt.old)
+
+			var got []string
+			for _, err := range res.Errors {
+				got = append(got, err.Field)
+			}
+			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
+			var warned bool
+			for _, warning := range res.Warnings {
+				warned = warned || strings.Contains(warning, "spec.components[configServer].storage.size is required")
+			}
+			assert.Equal(t, tt.warnings, warned, "warnings: %v", res.Warnings)
 		})
 	}
 }

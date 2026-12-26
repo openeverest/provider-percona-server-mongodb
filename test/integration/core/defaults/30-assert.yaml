@@ -1,0 +1,93 @@
+# The shape defaults of spec 015: 2 shards of 3 members, 3 config servers
+# and 3 mongos exposed as ClusterIP, each one pod per node preferred, with
+# the storage sizes the Instance sets and no requests or limits.
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: test-psmdb-minimal-sh
+spec:
+  (length(replsets)): 2
+  replsets:
+  - name: rs0
+    size: 3
+    (resources.limits == null): true
+    (resources.requests == null): true
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 30Gi
+    expose:
+      enabled: false
+    affinity:
+      (antiAffinityTopologyKey == null): true
+      advanced:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: test-psmdb-minimal-sh
+  - name: rs1
+    size: 3
+    (resources.limits == null): true
+    (resources.requests == null): true
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 30Gi
+    expose:
+      enabled: false
+    affinity:
+      (antiAffinityTopologyKey == null): true
+      advanced:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: test-psmdb-minimal-sh
+  sharding:
+    enabled: true
+    configsvrReplSet:
+      size: 3
+      (resources.limits == null): true
+      (resources.requests == null): true
+      volumeSpec:
+        persistentVolumeClaim:
+          resources:
+            requests:
+              storage: 30Gi
+      affinity:
+        (antiAffinityTopologyKey == null): true
+        advanced:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 1
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: test-psmdb-minimal-sh
+    mongos:
+      size: 3
+      (resources.limits == null): true
+      (resources.requests == null): true
+      expose:
+        type: ClusterIP
+      affinity:
+        (antiAffinityTopologyKey == null): true
+        advanced:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 1
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: test-psmdb-minimal-sh

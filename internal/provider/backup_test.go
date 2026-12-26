@@ -390,13 +390,10 @@ func TestBackupAgentResources(t *testing.T) {
 			want: defaultResources,
 		},
 		{
-			name:      "limits override the default per-field",
+			name:      "set resources replace the default whole",
 			resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}},
 			want: corev1.ResourceRequirements{
-				Limits: corev1.ResourceList{
-					corev1.ResourceCPU:    resource.MustParse("1"),
-					corev1.ResourceMemory: resource.MustParse("1G"),
-				},
+				Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
 			},
 		},
 		{
@@ -405,9 +402,14 @@ func TestBackupAgentResources(t *testing.T) {
 				Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("512M")},
 			},
 			want: corev1.ResourceRequirements{
-				Limits:   defaultResources.Limits,
+				Limits:   corev1.ResourceList{},
 				Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("512M")},
 			},
+		},
+		{
+			name:      "empty resources ask for no limits",
+			resources: &corev1.ResourceRequirements{},
+			want:      corev1.ResourceRequirements{Limits: corev1.ResourceList{}},
 		},
 	}
 

@@ -35,7 +35,20 @@ spec:
         - assert:
             file: 20-assert.yaml
 
-    # Hidden members with only a count take the engine's resources and storage.
+    # Unsetting the size of running hidden members makes them follow the
+    # smaller engine: a shrink, rejected while volume shrink is off.
+    - name: hidden-follow-smaller-engine-rejected
+      try:
+        - script:
+            content: >-
+              kubectl -n $NAMESPACE patch in/test-psmdb-hidden --type merge
+              -p '{"spec":{"components":{"hidden":{"storage":{"size":null}}}}}'
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[hidden].storage.size')): true
+              (contains($stderr, 'enableVolumeShrink')): true
+
+    # Hidden members without resources take the engine's.
     - name: hidden-inherit-engine
       try:
         - patch:
@@ -49,7 +62,6 @@ spec:
                   hidden:
                     replicas: 2
                     resources: null
-                    storage: null
         - assert:
             file: 30-assert.yaml
 

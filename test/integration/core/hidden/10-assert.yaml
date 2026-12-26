@@ -36,8 +36,18 @@ spec:
                 storage: 50Gi
         podDisruptionBudget:
           maxUnavailable: 1
+        # The default scheduling policy: one pod per node preferred.
         affinity:
-          antiAffinityTopologyKey: kubernetes.io/hostname
+          (antiAffinityTopologyKey == null): true
+          advanced:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 1
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/instance: test-psmdb-hidden
         labels:
           core.openeverest.io/component: hidden
           core.openeverest.io/instance: test-psmdb-hidden
