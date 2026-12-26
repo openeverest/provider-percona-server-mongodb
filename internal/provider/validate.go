@@ -88,7 +88,7 @@ func (p *PSMDBProvider) Validate(in controller.ValidationInput) controller.Valid
 	errs = append(errs, validateTLSTransition(instance, in.Old)...)
 	errs = append(errs, validateRequestsWithinLimits(instance.Spec.Components)...)
 
-	return controller.ValidationResult{Errors: errs, Warnings: legacyStorageWarnings(instance, in.Old)}
+	return controller.ValidationResult{Errors: errs}
 }
 
 func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
@@ -154,30 +154,6 @@ func dataVolumeSize(components map[string]corev1alpha1.ComponentSpec, name strin
 // storage sets no size.
 const storageSizeRequired = "the size of each member's data volume, for example 25Gi; " +
 	"OpenEverest picks no size for you"
-
-// legacyStorageWarnings warns about an update to a legacy Instance whose
-// config servers set no storage size, before or after it.
-//
-// The size is required, so Validate rejects such an Instance. Core keeps
-// applying the generation a stored one was synced at, with a SpecOutdated
-// notice (openeverest/openeverest#4099), and its admission drops an error
-// the stored Instance already had, so the update is admitted. It is not
-// applied, though: a new generation must pass. The warning says so at
-// admission and names the size to set.
-//
-// LEGACY (spec 015, E6; see legacyStorageSize).
-func legacyStorageWarnings(in, old *corev1alpha1.Instance) []string {
-	if old == nil || in.GetTopologyType() != "sharded" ||
-		hasSize(in.Spec.Components[common.ComponentConfigServer].Storage) ||
-		hasSize(old.Spec.Components[common.ComponentConfigServer].Storage) {
-		return nil
-	}
-	path := componentsPath.Key(common.ComponentConfigServer).Child("storage", "size")
-	return []string{fmt.Sprintf(reasonStorageSizeRequired+": %s is required from OpenEverest v2.0.0, which picks no size for you, "+
-		"so this change is not applied until you set it: set it to the size the volumes of the config servers hold, "+
-		"which status.components[%s].storage.size reports (10Gi unless they were resized); until then they keep that size",
-		path, common.ComponentConfigServer)}
-}
 
 // hasSize reports whether storage sets a size.
 func hasSize(storage *corev1alpha1.Storage) bool {
@@ -430,8 +406,11 @@ func validateShardedTopology(in *corev1alpha1.Instance) field.ErrorList {
 	}
 
 	// Releases before v2.0.0 required the config servers' storage but not
-	// its size, so a legacy Instance may lack one. Core keeps applying the
-	// generation it was synced at (see legacyStorageWarnings).
+	// its size, so a legacy Instance may lack one. Core refuses a storage
+	// without a size before Validate runs; its ratchets keep a stored one
+	// running and admit an edit that leaves the size unset, which is not
+	// applied until the size is set. This rule covers config servers that
+	// set no storage at all, which core does not check.
 	if !hasSize(cfgSrv.Storage) {
 		errs = append(errs, field.Required(cfgPath.Child("storage", "size"), storageSizeRequired))
 	}

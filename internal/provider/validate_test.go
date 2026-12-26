@@ -15,7 +15,6 @@
 package provider
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/AlekSi/pointer"
@@ -149,6 +148,13 @@ func TestValidate(t *testing.T) {
 			name:    "config server without replicas",
 			fixture: shardedFixture,
 			mutate:  component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+		},
+		{
+			// Core checks only a storage that is set.
+			name:    "config server without storage",
+			fixture: shardedFixture,
+			mutate:  component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
+			want:    []string{"spec.components[configServer].storage.size"},
 		},
 		{
 			name:    "config server storage without a size",
@@ -679,9 +685,9 @@ func TestValidateTLSTransition(t *testing.T) {
 
 // TestValidateLegacyStorageSize runs the pipeline as admission and Sync do on
 // a sharded Instance whose config servers may set no storage size,
-// which releases before v2.0.0 accepted. Validate rejects it in every case;
-// core's ratchets keep a legacy one running and editable, and the warning
-// says an edit is applied only once the size is set.
+// which releases before v2.0.0 accepted. The pipeline rejects it in every
+// case; core's ratchets keep a legacy one running and editable, and apply
+// an edit only once the size is set.
 func TestValidateLegacyStorageSize(t *testing.T) {
 	t.Parallel()
 	v := validationtest.New(t, NewPSMDBProviderInterface(), providerSpecPath)
@@ -702,11 +708,10 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 	}
 
 	tests := []struct {
-		name     string
-		old      *corev1alpha1.Instance
-		in       *corev1alpha1.Instance
-		want     []string
-		warnings bool
+		name string
+		old  *corev1alpha1.Instance
+		in   *corev1alpha1.Instance
+		want []string
 	}{
 		{
 			// As before each Sync: core keeps applying the generation it
@@ -722,12 +727,12 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 		},
 		{
 			// Core's admission drops the error the stored Instance had too,
-			// so only the warning reaches the client.
-			name:     "legacy Instance edited",
-			old:      withSize("", true),
-			in:       withSize("", true),
-			want:     []string{"spec.components[configServer].storage.size"},
-			warnings: true,
+			// so the edit is admitted, and its reconciler applies a new
+			// generation only once it passes.
+			name: "legacy Instance edited",
+			old:  withSize("", true),
+			in:   withSize("", true),
+			want: []string{"spec.components[configServer].storage.size"},
 		},
 		{
 			name: "legacy Instance given its size",
@@ -753,11 +758,6 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 				got = append(got, err.Field)
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
-			var warned bool
-			for _, warning := range res.Warnings {
-				warned = warned || strings.Contains(warning, "spec.components[configServer].storage.size is required")
-			}
-			assert.Equal(t, tt.warnings, warned, "warnings: %v", res.Warnings)
 		})
 	}
 }
