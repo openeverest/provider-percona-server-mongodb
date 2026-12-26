@@ -35,9 +35,9 @@ spec:
         - assert:
             file: 20-assert.yaml
 
-    # Unsetting the size of running hidden members makes them follow the
-    # smaller engine: a shrink, rejected while volume shrink is off.
-    - name: hidden-follow-smaller-engine-rejected
+    # The size of running hidden members can't be unset to follow the
+    # engine: core requires a size whenever the storage is set.
+    - name: hidden-size-unset-rejected
       try:
         - script:
             content: >-
@@ -46,7 +46,6 @@ spec:
             check:
               ($error != null): true
               (contains($stderr, 'spec.components[hidden].storage.size')): true
-              (contains($stderr, 'enableVolumeShrink')): true
 
     # Hidden members without resources take the engine's.
     - name: hidden-inherit-engine
