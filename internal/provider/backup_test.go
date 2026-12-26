@@ -1718,3 +1718,53 @@ func TestBuildBackupSpecKeepsExternalBackupPrefix(t *testing.T) {
 	assert.False(t, got.Storages[name].Main)
 	assert.True(t, got.Storages["s3"].Main)
 }
+
+// A refused Restore is synced again when the provider restarts. By then its
+// source may be usable, and running it would roll back newer data.
+func TestSyncRestoreDoesNotRunFinishedRestore(t *testing.T) {
+	for _, tc := range []struct {
+		state   backupv1alpha1.RestoreState
+		created bool
+	}{
+		{state: "", created: true},
+		{state: backupv1alpha1.RestoreStatePending, created: true},
+		{state: backupv1alpha1.RestoreStateFailed},
+		{state: backupv1alpha1.RestoreStateSucceeded},
+	} {
+		t.Run("state "+string(tc.state), func(t *testing.T) {
+			source := &backupv1alpha1.Backup{
+				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "ns"},
+				Spec: backupv1alpha1.BackupSpec{
+					Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &commonv1alpha1.ObjectRef{Name: "db"}},
+					StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+				},
+				Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+			}
+			restore := &backupv1alpha1.Restore{
+				ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "ns"},
+				Spec: backupv1alpha1.RestoreSpec{
+					InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
+					DataSource: backupv1alpha1.DataSource{
+						Type:   backupv1alpha1.DataSourceTypeBackup,
+						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "b1"}},
+					},
+				},
+			}
+			restore.Status.State = tc.state
+			restore.Status.Message = "recorded"
+			c := backupTestContext(t, testBackupInstance(), source, restore)
+
+			status, err := (&PSMDBProvider{}).SyncRestore(c, restore)
+
+			require.NoError(t, err)
+			err = c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)
+			if tc.created {
+				require.NoError(t, err)
+				return
+			}
+			require.True(t, apierrors.IsNotFound(err))
+			assert.Equal(t, tc.state, status.State)
+			assert.Equal(t, "recorded", status.Message)
+		})
+	}
+}

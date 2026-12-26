@@ -899,6 +899,12 @@ func psmdbRolledOut(psmdb *psmdbv1.PerconaServerMongoDB) bool {
 //     by name on this cluster, so we copy its .status into
 //     .spec.backupSource, which records where the source wrote it.
 func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+	if finished, err := finishedRestoreStatus(c, restore); err != nil {
+		return controller.RestoreExecutionStatus{}, err
+	} else if finished != nil {
+		return *finished, nil
+	}
+
 	sourceBackup, desiredPITR, exec, err := resolveRestoreSource(c, restore)
 	if err != nil {
 		return controller.RestoreExecutionStatus{}, err
@@ -1418,6 +1424,28 @@ func externalRestoreStorages(c *controller.Context) (map[string]psmdbv1.BackupSt
 		out[externalBackupStorageName(prefix)] = spec
 	}
 	return out, nil
+}
+
+// finishedRestoreStatus returns the recorded outcome of a finished Restore that
+// has no PerconaServerMongoDBRestore, and nil for any other Restore.
+//
+// Every Restore is synced again when the provider restarts. One that was refused
+// before anything ran would otherwise run once its source becomes usable, and
+// roll back data written since.
+func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restore) (*controller.RestoreExecutionStatus, error) {
+	switch restore.Status.State {
+	case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+	default:
+		return nil, nil
+	}
+	err := c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)
+	if err == nil {
+		return nil, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("get PerconaServerMongoDBRestore %q: %w", restore.Name, err)
+	}
+	return &controller.RestoreExecutionStatus{State: restore.Status.State, Message: restore.Status.Message}, nil
 }
 
 // resolveRestoreSource translates the Restore's data source into the operator
