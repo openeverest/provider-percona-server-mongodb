@@ -105,6 +105,10 @@ bump: yq ## Set the provider release to VERSION in Chart.yaml and regenerate; co
 test-unit: ## Run Go unit tests.
 	go test -v -race -coverprofile=coverage.out ./...
 
+.PHONY: test-chart
+test-chart: yq ## Check the default presets the chart renders (needs `helm dependency build $(CHART_DIR)` first).
+	YQ=$(YQ) hack/test-chart.sh $(CHART_DIR)
+
 .PHONY: test-integration
 test-integration: ## Run all integration tests against K8S cluster.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration

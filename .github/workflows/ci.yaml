@@ -150,6 +150,11 @@ jobs:
           grep -q 'release:' /tmp/hook.yaml || { echo 'provider-spec release block missing from hook ConfigMap'; exit 1; }
           grep -q -- '--apply-operator-crds' /tmp/hook.yaml || { echo 'preflight hook does not upgrade the operator CRDs'; exit 1; }
 
+      # The Provider names each topology's default preset, following
+      # default: true in the values.
+      - name: Verify default presets
+        run: hack/test-chart.sh charts/provider-percona-server-mongodb
+
       # The hook upgrades the operator CRDs from the copy embedded in the
       # provider; it must match the CRDs of the operator the chart bundles.
       - name: Verify embedded operator CRDs match the bundled operator chart
