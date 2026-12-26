@@ -37,6 +37,13 @@ if os.path.exists(local_env_file):
 install_openeverest = str2bool(os.getenv('INSTALL_OPENEVEREST', 'true'))
 
 # Released OpenEverest core version to install. Empty means latest.
+#
+# While go.mod requires a commit of core main whose contract has changed since
+# the last release (the chart's stamp is then a development value, such as
+# 2.0.0-alpha.2.next), no released core serves this provider: the chart
+# refuses to install on it. Run the core from that commit instead (`make
+# openeverest-ref` prints it), with INSTALL_OPENEVEREST=false (see
+# dev/README.md).
 openeverest_version = os.getenv('OPENEVEREST_VERSION', '')
 
 # Helm repository that hosts the OpenEverest core chart.

@@ -84,10 +84,14 @@ All settings live in `dev/.env` (see `dev/.env.example`). Common options:
 ## Developing the core and the provider together
 
 When you need to test against a locally built core (not a release), run two
-Tilt instances against the same cluster:
+Tilt instances against the same cluster. You need to while `go.mod` requires a
+commit of core `main` rather than a release: no released core serves the
+provider then.
 
 1. In the **openeverest** core repo, start the core dev environment
-   (`make dev-up`). It manages `everest-system` and the core CRDs.
+   (`make dev-up`). It manages `everest-system` and the core CRDs. Unless you
+   are testing a core change, check out the commit `go.mod` requires first:
+   `make openeverest-ref` in this repo prints it.
 2. In this repo, start the provider Tilt instance on a different port with the
    core installation disabled:
 

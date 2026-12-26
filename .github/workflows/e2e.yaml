@@ -9,8 +9,8 @@
 #
 # The pipeline:
 #   1. Creates a k3d cluster
-#   2. Builds the OpenEverest platform from its main branch (UI, API server,
-#      controller, CLI) and deploys it via everestctl
+#   2. Builds the OpenEverest platform from the commit go.mod pins (UI, API
+#      server, controller, CLI) and deploys it via everestctl
 #   3. Builds the provider image and deploys it via the local Helm chart
 #   4. Port-forwards the Everest UI to localhost:8080
 #   5. Runs Playwright browser tests against the UI
@@ -47,9 +47,6 @@ env:
   EVEREST_NAMESPACE: everest-system
   PROVIDER_NAMESPACE: provider-system
 
-  # Branch of openeverest/openeverest to build the platform from.
-  OPENEVEREST_BRANCH: main
-
   # Image produced by the openeverest build (must match its Makefile). It
   # carries both the API server and the controller.
   EVEREST_IMG: ghcr.io/openeverest/openeverest-dev:0.0.0
@@ -78,19 +75,26 @@ jobs:
       - name: Checkout provider repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Checkout OpenEverest (v2)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          repository: openeverest/openeverest
-          ref: ${{ env.OPENEVEREST_BRANCH }}
-          path: _openeverest
-
       # -- Tooling --------------------------------------------------------
       - name: Setup Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: true
+
+      # The platform must match the core go.mod pins.
+      - name: Resolve the pinned OpenEverest commit
+        id: openeverest
+        run: |
+          revision=$(make --no-print-directory openeverest-ref)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout OpenEverest (v2)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: openeverest/openeverest
+          ref: ${{ steps.openeverest.outputs.revision }}
+          path: _openeverest
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
