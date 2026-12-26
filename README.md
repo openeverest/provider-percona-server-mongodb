@@ -515,8 +515,9 @@ spec:
   that start once the old volumes are deleted.
 - **Storage class:** can't change while hidden members run (their StatefulSet's volumes are
   immutable); the provider keeps the current class. Turn them off and on again to change it.
-- **Configuration:** they run the engine's image and `mongod` configuration. Resources and
-  storage fall back to the engine's field by field.
+- **Configuration:** they run the engine's image and `mongod` configuration. Resources fall
+  back to the engine's field by field. Leave `storage` out to match the engine's; a `storage`
+  that is set needs a `size`, and takes the engine's `storageClass` when it sets none.
 - **Monitoring:** they carry the same metrics exporter and native log stream, published
   as their own `hidden` monitoring endpoints.
 - **Clients:** the connection details list only the data-bearing members.
