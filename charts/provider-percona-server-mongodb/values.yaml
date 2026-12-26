@@ -136,12 +136,15 @@ openeverest:
 # Each preset must have 'name', 'enabled', and 'spec' fields.
 # The 'spec' field contains the full ClusterInstancePresetSpec.
 # Note: The provider shortName will be automatically added to each preset name.
-# A preset with 'default: true' is labelled openeverest.io/default-preset, so
-# the UI and the CLI pre-select it for its topology and write its values into
-# the Instance; at most one per topology, and it must set spec.topology.type.
+# 'default: true' makes a preset the default preset for its topology: at
+# most one per topology, and it must set spec.topology.type. It takes
+# effect once the provider names it in the Provider's
+# topologies.<name>.defaultPreset, which needs an OpenEverest core release
+# with that field; until then the chart only checks these rules.
 # OpenEverest itself defaults no capacity: an Instance without a preset must
-# set storage.size, and its resources are unlimited unless it sets them. The defaults below are v1's
-# "small" size, and the UI form pre-fills the same values.
+# set storage.size, and its resources are unlimited unless it sets them.
+# The default presets below are v1's "small" size, and the UI form
+# pre-fills the same values.
 # A pod anti-affinity term without a labelSelector, like the ones below,
 # selects the pods of its own component.
 presets:

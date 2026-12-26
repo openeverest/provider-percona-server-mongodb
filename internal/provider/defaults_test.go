@@ -515,8 +515,8 @@ func withValues(t *testing.T, in *corev1alpha1.Instance, values map[string]any) 
 }
 
 // defaultPreset is the spec of the chart's default ClusterInstancePreset for
-// the topology: the one whose values set default, which the chart labels
-// openeverest.io/default-preset. There must be exactly one.
+// the topology: the enabled one whose values set default. There must be
+// exactly one.
 func defaultPreset(t *testing.T, topology string) map[string]any {
 	t.Helper()
 

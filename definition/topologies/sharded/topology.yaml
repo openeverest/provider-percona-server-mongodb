@@ -15,7 +15,7 @@
 #     limit.
 # The capacity defaultValues in the UI form below only pre-fill it. They
 # equal the chart's default ClusterInstancePreset for this topology, the one
-# labelled openeverest.io/default-preset, which is v1's "small" size.
+# with default: true in the chart's values.yaml, which is v1's "small" size.
 # TestDefaultSourcesAgree checks the form against that preset, and the
 # defaults: blocks and the form's shape values against what Sync does. The
 # form requires no field that may be absent, such as the limits or the
