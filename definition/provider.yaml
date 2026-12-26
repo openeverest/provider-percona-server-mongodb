@@ -11,6 +11,12 @@ name: percona-server-mongodb
 # definition/types.go.
 parametersSchema: Parameters
 
+# The topology an Instance gets when it sets no spec.topology.type, published
+# as Provider.spec.defaultTopology for the CLI and the UI to pre-select. Core
+# does not write it into the Instance, so it must equal the provider's own
+# fallback: anything but "sharded" runs as a replica set (isSharded).
+defaultTopology: replicaSet
+
 # Components map logical component names to their type.
 # The type must match a key in versions.yaml's componentTypes.
 # parametersSchema references a Go type in definition/components/ describing
