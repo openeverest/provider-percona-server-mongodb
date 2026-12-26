@@ -24,6 +24,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -348,7 +349,7 @@ func SyncPSMDB(c *controller.Context) error {
 			return nil
 		}
 
-		if authErr := unrecoverableAuthError(current); authErr != "" {
+		if authErr := unrecoverableAuthError(current); authErr != "" && !dataSourceSeeded(c) {
 			// The users secret does not match the credentials the engine
 			// expects (e.g. a wrong userSecretRef or credentials that differ
 			// from the backup's origin). The operator retries, but it's
@@ -381,6 +382,13 @@ func SyncPSMDB(c *controller.Context) error {
 	return nil
 }
 
+// dataSourceSeeded reports whether the Instance was already seeded from
+// .spec.dataSource. An auth error seen after that says nothing about the
+// credentials it was seeded with.
+func dataSourceSeeded(c *controller.Context) bool {
+	return meta.IsStatusConditionTrue(c.Instance().Status.Conditions, corev1alpha1.ConditionDataSourceReady)
+}
+
 // unrecoverableAuthError returns the operator's error message when
 // the users secret credentials are rejected by mongod (retrying cannot
 // fix that). The operator's state flaps between error and
@@ -388,7 +396,14 @@ func SyncPSMDB(c *controller.Context) error {
 // It also checks status.Message for authentication error to capture
 // cases when error condition is already set with other unrelated errors.
 // Other errors are ignored; they may be transient.
+//
+// A ready cluster accepted its credentials. The operator never clears an error
+// condition, and a restore can leave one behind: it replaces the users
+// collection, so a login made at that moment is rejected.
 func unrecoverableAuthError(psmdb *psmdbv1.PerconaServerMongoDB) string {
+	if psmdb.Status.State == psmdbv1.AppStateReady {
+		return ""
+	}
 	if psmdb.Status.State == psmdbv1.AppStateError &&
 		strings.Contains(psmdb.Status.Message, "AuthenticationFailed") {
 		return psmdb.Status.Message

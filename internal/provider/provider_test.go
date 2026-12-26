@@ -367,3 +367,43 @@ func TestValidateReferences(t *testing.T) {
 		})
 	}
 }
+
+func TestUnrecoverableAuthError(t *testing.T) {
+	t.Parallel()
+
+	const message = "handle ReplicaSetNoPrimary: ping mongo: (AuthenticationFailed) Authentication failed."
+	leftover := []psmdbv1.ClusterCondition{{
+		Type: psmdbv1.AppStateError, Status: psmdbv1.ConditionTrue, Message: message,
+	}}
+
+	for name, tc := range map[string]struct {
+		status psmdbv1.PerconaServerMongoDBStatus
+		want   string
+	}{
+		"error state":                {psmdbv1.PerconaServerMongoDBStatus{State: psmdbv1.AppStateError, Message: message}, message},
+		"retrying":                   {psmdbv1.PerconaServerMongoDBStatus{State: psmdbv1.AppStateInit, Conditions: leftover}, message},
+		"ready with an old error":    {psmdbv1.PerconaServerMongoDBStatus{State: psmdbv1.AppStateReady, Conditions: leftover}, ""},
+		"error of a different cause": {psmdbv1.PerconaServerMongoDBStatus{State: psmdbv1.AppStateError, Message: "dial tcp: i/o timeout"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, unrecoverableAuthError(&psmdbv1.PerconaServerMongoDB{Status: tc.status}))
+		})
+	}
+}
+
+// The operator never clears an auth error left by the restore, so a later
+// rolling restart must not turn a seeded Instance into a failed one.
+func TestDataSourceSeeded(t *testing.T) {
+	t.Parallel()
+
+	for status, want := range map[metav1.ConditionStatus]bool{
+		metav1.ConditionTrue:    true,
+		metav1.ConditionFalse:   false,
+		metav1.ConditionUnknown: false,
+	} {
+		instance := testBackupInstance()
+		instance.Status.Conditions = []metav1.Condition{{Type: corev1alpha1.ConditionDataSourceReady, Status: status}}
+		assert.Equal(t, want, dataSourceSeeded(backupTestContext(t, instance)), status)
+	}
+}
