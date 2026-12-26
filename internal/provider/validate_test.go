@@ -160,7 +160,8 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			// LEGACY: a stored Instance, as Validate sees it before a Sync,
-			// keeps the size its volumes hold.
+			// is rejected too. Core keeps applying the generation it was
+			// synced at, with a SpecOutdated notice.
 			name:    "stored config server storage without a size",
 			fixture: shardedFixture,
 			mutate: func(in *corev1alpha1.Instance) {
@@ -169,6 +170,7 @@ func TestValidate(t *testing.T) {
 					c.Storage = &corev1alpha1.Storage{}
 				})(in)
 			},
+			want: []string{"spec.components[configServer].storage.size"},
 		},
 		{
 			name:    "replica set engine at v1 minimums",
@@ -677,7 +679,9 @@ func TestValidateTLSTransition(t *testing.T) {
 
 // TestValidateLegacyStorageSize runs the pipeline as admission and Sync do on
 // a sharded Instance whose config servers may set no storage size,
-// which releases before v2.0.0 accepted.
+// which releases before v2.0.0 accepted. Validate rejects it in every case;
+// core's ratchets keep a legacy one running and editable, and the warning
+// says an edit is applied only once the size is set.
 func TestValidateLegacyStorageSize(t *testing.T) {
 	t.Parallel()
 	v := validationtest.New(t, NewPSMDBProviderInterface(), providerSpecPath)
@@ -705,10 +709,11 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 		warnings bool
 	}{
 		{
-			// As before each Sync, which stalls nothing.
-			name:     "legacy Instance synced",
-			in:       withSize("", true),
-			warnings: true,
+			// As before each Sync: core keeps applying the generation it
+			// synced, with a SpecOutdated notice naming the error.
+			name: "legacy Instance synced",
+			in:   withSize("", true),
+			want: []string{"spec.components[configServer].storage.size"},
 		},
 		{
 			name: "new Instance",
@@ -716,9 +721,12 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 			want: []string{"spec.components[configServer].storage.size"},
 		},
 		{
+			// Core's admission drops the error the stored Instance had too,
+			// so only the warning reaches the client.
 			name:     "legacy Instance edited",
 			old:      withSize("", true),
 			in:       withSize("", true),
+			want:     []string{"spec.components[configServer].storage.size"},
 			warnings: true,
 		},
 		{
