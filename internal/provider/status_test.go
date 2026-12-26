@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/AlekSi/pointer"
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -939,6 +941,177 @@ func TestStatusDesiredReplicas(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, desired)
 			assert.Len(t, got.DesiredReplicas, len(tt.want), "each component is reported once")
+		})
+	}
+}
+
+// volumeClaim is a PVC of the status test's cluster, labelled with the
+// operator's component, that requests requested and has capacity, if set.
+func volumeClaim(name, component, requested, capacity string) *corev1.PersistentVolumeClaim {
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: statusTestNamespace,
+			Labels: map[string]string{
+				naming.LabelKubernetesInstance:  statusTestName,
+				naming.LabelKubernetesComponent: component,
+			},
+		},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(requested)},
+			},
+		},
+	}
+	if capacity != "" {
+		pvc.Status.Capacity = corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(capacity)}
+	}
+	return pvc
+}
+
+// TestStatusStorageSize checks that Status publishes the size the volumes of
+// each data-bearing component have, which clients pre-fill a missing
+// storage.size from and check shrinks against.
+func TestStatusStorageSize(t *testing.T) {
+	t.Parallel()
+
+	runningHidden := func(psmdb *psmdbv1.PerconaServerMongoDB) {
+		psmdb.Spec.Replsets[0].Hidden = psmdbv1.HiddenSpec{Enabled: true, Size: 2}
+	}
+	replicaSet := func(hidden *int32) corev1alpha1.InstanceSpec {
+		components := map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: {}}
+		if hidden != nil {
+			components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: hidden}
+		}
+		return corev1alpha1.InstanceSpec{Components: components}
+	}
+	sharded := corev1alpha1.InstanceSpec{
+		Topology: &corev1alpha1.TopologySpec{Type: "sharded"},
+		Components: map[string]corev1alpha1.ComponentSpec{
+			common.ComponentEngine:       {},
+			common.ComponentConfigServer: {},
+			common.ComponentProxy:        {},
+		},
+	}
+	engineClaims := func(sizes ...string) []client.Object {
+		var objs []client.Object
+		for i, size := range sizes {
+			objs = append(objs, volumeClaim(fmt.Sprintf("mongod-data-my-mongo-rs0-%d", i), naming.ComponentMongod, size, size))
+		}
+		return objs
+	}
+
+	tests := []struct {
+		name    string
+		spec    corev1alpha1.InstanceSpec
+		cluster *psmdbv1.PerconaServerMongoDB
+		objs    []client.Object
+		want    map[string]string
+	}{
+		{
+			name:    "replica set",
+			spec:    replicaSet(nil),
+			cluster: replicaSetCluster(),
+			objs:    engineClaims("25Gi", "25Gi", "25Gi"),
+			want:    map[string]string{common.ComponentEngine: "25Gi"},
+		},
+		{
+			// Until every volume has grown, the members hold the old size.
+			name:    "resize partly done",
+			spec:    replicaSet(nil),
+			cluster: replicaSetCluster(),
+			objs:    engineClaims("40Gi", "25Gi", "40Gi"),
+			want:    map[string]string{common.ComponentEngine: "25Gi"},
+		},
+		{
+			name:    "capacity not reported yet",
+			spec:    replicaSet(nil),
+			cluster: replicaSetCluster(),
+			objs:    []client.Object{volumeClaim("mongod-data-my-mongo-rs0-0", naming.ComponentMongod, "30Gi", "")},
+			want:    map[string]string{common.ComponentEngine: "30Gi"},
+		},
+		{
+			name:    "logs, claims being deleted and other clusters are left out",
+			spec:    replicaSet(nil),
+			cluster: replicaSetCluster(),
+			objs: append(engineClaims("25Gi"),
+				volumeClaim("mongod-logs-my-mongo-rs0-0", naming.ComponentMongod, "1Gi", "1Gi"),
+				func() client.Object {
+					pvc := volumeClaim("mongod-data-my-mongo-rs0-1", naming.ComponentMongod, "5Gi", "5Gi")
+					pvc.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+					pvc.Finalizers = []string{"kubernetes.io/pvc-protection"}
+					return pvc
+				}(),
+				func() client.Object {
+					pvc := volumeClaim("mongod-data-other-rs0-0", naming.ComponentMongod, "5Gi", "5Gi")
+					pvc.Labels[naming.LabelKubernetesInstance] = "other"
+					return pvc
+				}(),
+			),
+			want: map[string]string{common.ComponentEngine: "25Gi"},
+		},
+		{
+			name:    "hidden members",
+			spec:    replicaSet(pointer.ToInt32(2)),
+			cluster: replicaSetCluster(runningHidden),
+			objs: append(engineClaims("25Gi"),
+				volumeClaim("mongod-data-my-mongo-rs0-hidden-0", naming.ComponentHidden, "50Gi", "50Gi"),
+			),
+			want: map[string]string{common.ComponentEngine: "25Gi", common.ComponentHidden: "50Gi"},
+		},
+		{
+			// Turning them on again deletes the old volumes first.
+			name:    "hidden members turned off",
+			spec:    replicaSet(pointer.ToInt32(0)),
+			cluster: replicaSetCluster(runningHidden),
+			objs: append(engineClaims("25Gi"),
+				volumeClaim("mongod-data-my-mongo-rs0-hidden-0", naming.ComponentHidden, "50Gi", "50Gi"),
+			),
+			want: map[string]string{common.ComponentEngine: "25Gi"},
+		},
+		{
+			name:    "sharded",
+			spec:    sharded,
+			cluster: shardedCluster(),
+			objs: append(engineClaims("25Gi"),
+				volumeClaim("mongod-data-my-mongo-rs1-0", naming.ComponentMongod, "20Gi", "20Gi"),
+				volumeClaim("mongod-data-my-mongo-cfg-0", naming.ComponentConfigSrv, "10Gi", "10Gi"),
+			),
+			want: map[string]string{common.ComponentEngine: "20Gi", common.ComponentConfigServer: "10Gi"},
+		},
+		{
+			name:    "no volumes yet",
+			spec:    sharded,
+			cluster: shardedCluster(),
+			want:    map[string]string{},
+		},
+		{
+			name: "PerconaServerMongoDB object not created yet",
+			spec: replicaSet(nil),
+			objs: engineClaims("25Gi"),
+			want: map[string]string{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			objs := tt.objs
+			if tt.cluster != nil {
+				objs = append(objs, tt.cluster)
+			}
+			c := statusContextWithSpec(t, tt.spec, nil, objs...)
+
+			got, err := StatusPSMDB(c)
+			require.NoError(t, err)
+
+			sizes := make(map[string]string, len(got.StorageSizes))
+			for _, s := range got.StorageSizes {
+				sizes[s.Component] = s.Size.String()
+			}
+			assert.Equal(t, tt.want, sizes)
+			assert.Len(t, got.StorageSizes, len(tt.want), "each component is reported once")
 		})
 	}
 }

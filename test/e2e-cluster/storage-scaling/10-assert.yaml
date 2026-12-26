@@ -6,6 +6,8 @@ status:
   phase: Provisioned
   (conditions[?type == 'Ready'].status | [0]): "True"
   (components[?name == 'engine'] | [0].readyReplicas): 3
+  # The size the volumes have, which clients pre-fill and check shrinks against.
+  (components[?name == 'engine'] | [0].storage.size): 10Gi
 ---
 apiVersion: psmdb.percona.com/v1
 kind: PerconaServerMongoDB

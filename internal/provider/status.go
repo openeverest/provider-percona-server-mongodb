@@ -141,7 +141,10 @@ func StatusPSMDB(c *controller.Context) (controller.Status, error) {
 		return controller.Status{}, fmt.Errorf("list StatefulSets of cluster %q: %w", psmdb.Name, err)
 	}
 
-	status := withDesiredReplicas(c, observe(psmdb, sets.Items, restore))
+	status, err := withStorageSizes(c, psmdb, withDesiredReplicas(c, observe(psmdb, sets.Items, restore)))
+	if err != nil {
+		return controller.Status{}, err
+	}
 
 	holds, err := holdStorage(c, psmdb)
 	if err != nil {
@@ -150,8 +153,8 @@ func StatusPSMDB(c *controller.Context) (controller.Status, error) {
 	for _, hold := range holds {
 		if hold.reason == reasonStorageSizeRequired {
 			// LEGACY: the cluster runs as it did, so it stays ready. Sync
-			// logs the size to write, and Validate's warning becomes an
-			// Event.
+			// logs the size to write, status.components[].storage.size
+			// carries it, and core's SpecOutdated notice names the field.
 			continue
 		}
 		// Only a person can resolve it: the size asked for can't be given.
