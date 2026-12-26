@@ -343,10 +343,7 @@ func renderPMMBinding(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB
 
 	// The operator reads the server token from the users secret; server-side
 	// apply owns only that key and leaves the operator's user keys alone.
-	if err := c.Apply(&corev1.Secret{
-		ObjectMeta: c.ObjectMeta(usersSecretName),
-		Data:       map[string][]byte{psmdbv1.PMMServerToken: token},
-	}); err != nil {
+	if err := applySecretData(c, usersSecretName, map[string][]byte{psmdbv1.PMMServerToken: token}); err != nil {
 		return fmt.Errorf("copy PMM token to users secret: %w", err)
 	}
 
