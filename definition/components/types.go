@@ -31,6 +31,22 @@ type MongodParameters struct {
 	Configuration string `json:"configuration,omitempty"`
 }
 
+// EngineParameters defines structured parameters for the engine component.
+type EngineParameters struct {
+	// Configuration is the mongod configuration file content (YAML).
+	// `configuration` is the conventional property name for the engine
+	// configuration file inside a component's parameters (mirrors the
+	// upstream Percona `configuration` field).
+	Configuration string `json:"configuration,omitempty"`
+
+	// StorageReclaimPolicy controls what happens to the data volumes of every
+	// replica set, config servers included, when the Instance is deleted.
+	// One of "Delete" (default) or "Retain". Retained volumes are re-attached
+	// when an Instance with the same name is created in the same namespace.
+	// +kubebuilder:validation:Enum=Retain;Delete
+	StorageReclaimPolicy string `json:"storageReclaimPolicy,omitempty"`
+}
+
 // MongosParameters defines structured parameters for mongos (proxy) components.
 type MongosParameters struct {
 	// Configuration is the mongos configuration file content (YAML).

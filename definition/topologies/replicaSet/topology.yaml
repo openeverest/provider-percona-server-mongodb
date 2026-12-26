@@ -183,6 +183,17 @@ ui:
                 disabled: true
           dataSource:
             provider: storageClasses
+        storageReclaimPolicy:
+          uiType: select
+          path: spec.components.engine.parameters.storageReclaimPolicy
+          fieldParams:
+            label: "Data on deletion"
+            defaultValue: Delete
+            options:
+              - label: "Keep (Retain)"
+                value: "Retain"
+              - label: "Delete"
+                value: "Delete"
         hiddenNodes:
           uiType: group
           groupType: toggleable
@@ -271,6 +282,7 @@ ui:
       componentsOrder:
         - nodes
         - storageClass
+        - storageReclaimPolicy
         - hiddenNodes
     tls:
       label: "TLS"

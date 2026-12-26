@@ -172,7 +172,7 @@ spec:
     engine:
       parametersSchema:
         openAPIV3Schema:
-          description: MongodParameters defines structured parameters for mongod components.
+          description: EngineParameters defines structured parameters for the engine component.
           properties:
             configuration:
               description: |-
@@ -180,6 +180,16 @@ spec:
                 `configuration` is the conventional property name for the engine
                 configuration file inside a component's parameters (mirrors the
                 upstream Percona `configuration` field).
+              type: string
+            storageReclaimPolicy:
+              description: |-
+                StorageReclaimPolicy controls what happens to the data volumes of every
+                replica set, config servers included, when the Instance is deleted.
+                One of "Delete" (default) or "Retain". Retained volumes are re-attached
+                when an Instance with the same name is created in the same namespace.
+              enum:
+                - Retain
+                - Delete
               type: string
           type: object
       type: mongod
@@ -1099,9 +1109,21 @@ spec:
                     disabled: true
               path: spec.components.engine.storage.storageClass
               uiType: select
+            storageReclaimPolicy:
+              fieldParams:
+                defaultValue: Delete
+                label: Data on deletion
+                options:
+                  - label: Keep (Retain)
+                    value: Retain
+                  - label: Delete
+                    value: Delete
+              path: spec.components.engine.parameters.storageReclaimPolicy
+              uiType: select
           componentsOrder:
             - nodes
             - storageClass
+            - storageReclaimPolicy
             - hiddenNodes
           description: Configure the resources your new database will have access to.
           label: Resources
@@ -1592,11 +1614,23 @@ spec:
                             disabled: true
                       path: spec.components.engine.storage.storageClass
                       uiType: select
+                    storageReclaimPolicy:
+                      fieldParams:
+                        defaultValue: Delete
+                        label: Data on deletion
+                        options:
+                          - label: Keep (Retain)
+                            value: Retain
+                          - label: Delete
+                            value: Delete
+                      path: spec.components.engine.parameters.storageReclaimPolicy
+                      uiType: select
                   componentsOrder:
                     - numberOfShards
                     - numberOfNodes
                     - nodesResources
                     - storageClass
+                    - storageReclaimPolicy
                   uiType: group
               componentsOrder:
                 - shardsFields

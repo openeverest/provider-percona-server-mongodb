@@ -18,7 +18,7 @@ parametersSchema: Parameters
 components:
   engine:
     type: mongod
-    parametersSchema: MongodParameters
+    parametersSchema: EngineParameters
   # Hidden replica set members. They run the engine's image and mongod
   # configuration, so they take no version, image or parameters of their own.
   hidden:

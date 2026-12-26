@@ -1,0 +1,8 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: retain-rs
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'].status | [0]): "True"
+  (components[?name == 'engine'] | [0].readyReplicas): 3

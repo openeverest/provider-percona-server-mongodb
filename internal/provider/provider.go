@@ -20,6 +20,7 @@ import (
 
 	goversion "github.com/hashicorp/go-version"
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
+	"github.com/percona/percona-server-mongodb-operator/pkg/naming"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -167,9 +168,9 @@ func SyncPSMDB(c *controller.Context) error {
 	defer l.Info("PSMDB cluster synced", "cluster", c.Name())
 
 	meta := c.ObjectMeta(c.Name())
-	meta.Finalizers = []string{
-		"percona.com/delete-psmdb-pods-in-order",
-		"percona.com/delete-psmdb-pvc",
+	meta.Finalizers = []string{naming.FinalizerDeletePSMDBPodsInOrder}
+	if deletesVolumes(c) {
+		meta.Finalizers = append(meta.Finalizers, naming.FinalizerDeletePVC)
 	}
 	psmdb := &psmdbv1.PerconaServerMongoDB{
 		ObjectMeta: meta,
@@ -319,6 +320,9 @@ func SyncPSMDB(c *controller.Context) error {
 
 	oplogSpanMin := detachOplogSpanMin(psmdb)
 	if err := applyPSMDB(c, psmdb); err != nil {
+		return err
+	}
+	if err := syncReclaimPolicy(c); err != nil {
 		return err
 	}
 	if err := syncOplogSpanMin(c, oplogSpanMin); err != nil {
@@ -602,7 +606,11 @@ func CleanupPSMDB(c *controller.Context) error {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up PSMDB cluster", "cluster", c.Name())
 
-	// TODO: Implemenet handling of finalizers
+	// The policy may have changed since the last Sync.
+	if err := syncReclaimPolicy(c); err != nil {
+		return err
+	}
+
 	psmdb := &psmdbv1.PerconaServerMongoDB{
 		ObjectMeta: c.ObjectMeta(c.Name()),
 	}

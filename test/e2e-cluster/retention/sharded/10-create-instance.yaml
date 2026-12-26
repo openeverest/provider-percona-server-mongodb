@@ -1,0 +1,35 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: retain-sh
+spec:
+  providerRef:
+    name: percona-server-mongodb
+  topology:
+    type: sharded
+    parameters:
+      numShards: 2
+  components:
+    engine:
+      type: mongod
+      replicas: 3
+      parameters:
+        storageReclaimPolicy: Retain
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
+      storage:
+        size: 2Gi
+    configServer:
+      type: mongod
+      replicas: 3
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
+      storage:
+        size: 2Gi
+    proxy:
+      type: mongod
+      replicas: 2

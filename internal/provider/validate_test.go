@@ -65,6 +65,14 @@ func TestValidate(t *testing.T) {
 		{name: "valid replica set", fixture: replicaSetFixture},
 		{name: "valid sharded cluster", fixture: shardedFixture},
 		{
+			name:    "unknown storage reclaim policy",
+			fixture: replicaSetFixture,
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageReclaimPolicy":"Recycle"}`)}
+			}),
+			want: []string{"spec.components[engine].parameters.storageReclaimPolicy"},
+		},
+		{
 			name:    "name too long",
 			fixture: replicaSetFixture,
 			mutate:  func(in *corev1alpha1.Instance) { in.Name = "orders-for-the-eu-region" },

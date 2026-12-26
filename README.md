@@ -75,7 +75,7 @@ Stateful workloads additionally report:
 
 | Capability | Status | Notes |
 |---|---|---|
-| Persistent storage | ✅ | `spec.components.engine.storage` |
+| Persistent storage | ✅ | `spec.components.engine.storage`; volumes can be kept on deletion — see [Data retention](#data-retention) |
 | Storage expansion | ✅ | when the StorageClass allows volume expansion |
 | Storage shrink | ✅ | opt in with `spec.parameters.storageScaling.enableVolumeShrink`; replaces and resynchronizes each PVC on a healthy cluster |
 | Vertical pod autoscaling | ✅ | `spec.parameters.vpa` consumes recommendations from externally managed VPA objects; the provider and VPA controller must not both update pods |
@@ -250,7 +250,39 @@ The technology-specific knobs worth knowing about:
 | Parameter | Applies to | Purpose |
 |---|---|---|
 | `configuration` | `engine`, `configServer`, `proxy` | Raw `mongod` / `mongos` configuration passed to the operator |
+| `storageReclaimPolicy` | `engine` | `Delete` (default) or `Retain` the data volumes when the `Instance` is deleted — see [Data retention](#data-retention) |
 | `numShards` | `sharded` topology | Number of shards to provision |
+
+### Data retention
+
+Deleting an `Instance` deletes its data volumes and the Secrets holding its users and
+encryption key. To keep them, opt in:
+
+```yaml
+spec:
+  components:
+    engine:
+      parameters:
+        storageReclaimPolicy: Retain
+```
+
+The setting covers every replica set, config servers included, and can be changed at any
+time before the `Instance` is deleted.
+
+With `Retain`, creating an `Instance` with the same name in the same namespace starts it on
+the old data. Keep in mind:
+
+- Wait until the old `PerconaServerMongoDB` object and its pods are gone.
+- Use the same topology and number of shards and members, storage at least as large, and a
+  compatible MongoDB version.
+- The retained `everest-secrets-<name>` Secret is reused, so the old passwords apply even
+  if the new `Instance` sets `userSecretRef`.
+- Hidden members' volumes are not kept; they copy the data again.
+- Volumes of members or shards removed by scaling down are not cleaned up.
+
+To free the storage later, delete the PVCs labelled `app.kubernetes.io/instance=<name>` and
+the Secrets `everest-secrets-<name>`, `internal-<name>-users` and
+`<name>-mongodb-encryption-key`.
 
 ### Monitoring
 

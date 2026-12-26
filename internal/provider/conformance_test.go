@@ -33,6 +33,9 @@ var unverifiable = map[string]string{
 	"spec.components.hidden.resources.limits.memory": hiddenNeedsReplicas,
 	"spec.components.hidden.storage.size":            hiddenNeedsReplicas,
 	"spec.components.hidden.storage.storageClass":    hiddenNeedsReplicas,
+	// The harness probes with a made-up string, which behaves like unset
+	// (TestStorageReclaimPolicy covers it).
+	"spec.components.engine.parameters.storageReclaimPolicy": "an enum: only Retain changes what is applied",
 }
 
 func TestUISchemaIsReconciled(t *testing.T) {

@@ -1,0 +1,97 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: storage-retention-sharded
+spec:
+  description: |
+    storageReclaimPolicy on a sharded cluster covers the volumes of every shard
+    and of the config servers: Retain keeps them for an Instance of the same
+    name, and unsetting it removes them with the Instance.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,psmdb,pods,pvc,secret -o wide
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-server-mongodb
+        tail: 100
+    - script:
+        content: kubectl -n provider-system logs deploy/provider-percona-server-mongodb-operator --tail=100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: ../00-assert.yaml
+
+    - name: create
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            timeout: 15m
+            file: 10-assert.yaml
+
+    - name: write-data
+      try:
+        - script:
+            timeout: 3m
+            content: |
+              NAME=retain-sh POD=retain-sh-mongos-0 CONTAINER=mongos
+              URI="mongodb://localhost:27017/"
+              . ../lib.sh
+              remember 9
+
+    - name: delete-keeps-data
+      try:
+        - script:
+            timeout: 15m
+            content: |
+              NAME=retain-sh
+              . ../lib.sh
+              delete_instance
+              check_retained
+
+    - name: recreate-on-retained-data
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            timeout: 15m
+            file: 10-assert.yaml
+        - script:
+            timeout: 3m
+            content: |
+              NAME=retain-sh POD=retain-sh-mongos-0 CONTAINER=mongos
+              URI="mongodb://localhost:27017/"
+              . ../lib.sh
+              check_retained
+              retry 24 has_marker
+
+    - name: unset-the-policy
+      try:
+        - patch:
+            resource:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              metadata:
+                name: retain-sh
+              spec:
+                components:
+                  engine:
+                    parameters:
+                      storageReclaimPolicy: null
+        - script:
+            timeout: 3m
+            content: |
+              NAME=retain-sh
+              . ../lib.sh
+              retry 24 deletes_volumes
+
+    - name: delete-removes-data
+      try:
+        - script:
+            timeout: 15m
+            content: |
+              NAME=retain-sh
+              . ../lib.sh
+              delete_instance
+              retry 36 gone pvc -l "app.kubernetes.io/instance=$NAME"
