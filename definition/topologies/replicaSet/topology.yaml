@@ -35,6 +35,10 @@
 #   hidden       follows the engine  follows the engine  defaultable
 #   backupAgent  defaultable         -                   -
 #
+# Core requires storage.size whenever storage is set, so the hidden storage
+# follows the engine only when it is absent: a hidden storage class needs a
+# hidden size too.
+#
 # The hidden replicas defaultValue (2) is a wizard-only convenience for when
 # the toggle is switched on: absent, hidden members are off.
 #
@@ -268,7 +272,9 @@ ui:
                     message: "Nodes and hidden nodes together can't exceed 7, the maximum number of voting members"
             # resources and storage follow absence (see the defaults note at the
             # top): the form leaves them empty, and the members then match the
-            # engine's, field by field.
+            # engine's, field by field. A storage class needs a disk: the form
+            # sends the storage only when one of them is set, and core then
+            # requires its size.
             resources:
               uiType: group
               groupType: line
@@ -297,11 +303,14 @@ ui:
                   uiType: quantity
                   fieldParams:
                     label: "Hidden disk"
-                    helperText: "Leave empty to match the nodes."
+                    helperText: "Leave empty to match the nodes. Required with a hidden storage class."
                     unit: "Gi"
                   validation:
                     min: 1
                     int: true
+                    celExpressions:
+                      - celExpr: "!has(spec.components.hidden.storage.storageClass) || spec.components.hidden.storage.storageClass == '' || has(spec.components.hidden.storage.size)"
+                        message: "Set the hidden disk to use a hidden storage class"
                     modes:
                       edit:
                         celExpressions:
