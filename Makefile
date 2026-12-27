@@ -22,7 +22,7 @@ OPENEVEREST_CONTROLLER_IMG ?= ghcr.io/openeverest/openeverest-controller-dev:0.0
 # CI builds OpenEverest from it. Override it (e.g. OPENEVEREST_REF=main) to
 # build against another core ref.
 OPENEVEREST_REF ?= $(shell sed -n 's/.*"Hash":"\([0-9a-f]*\)".*/\1/p' \
-	"$$(go mod download -json github.com/openeverest/openeverest/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
+	"$$(go mod download -json github.com/openeverest/openeverest/api/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
 
 # Split IMG into repository and tag for Helm values
 _IMG_REPO = $(firstword $(subst :, ,$(IMG)))
@@ -234,8 +234,8 @@ load-openeverest-controller-image: ## Import the OpenEverest controller image in
 
 .PHONY: install-crds
 install-crds: ## Install the OpenEverest CRDs of the core version pinned in go.mod, and the PSMDB CRDs.
-	go mod download github.com/openeverest/openeverest/v2
-	kubectl apply --server-side --force-conflicts -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/v2)/config/crd/bases"
+	go mod download github.com/openeverest/openeverest/api/v2
+	kubectl apply --server-side --force-conflicts -f "$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/api/v2)/crds"
 	curl -fsSL https://raw.githubusercontent.com/percona/percona-server-mongodb-operator/v$(PSMDB_OPERATOR_VERSION)/deploy/crd.yaml \
 		| kubectl apply --server-side -f -
 

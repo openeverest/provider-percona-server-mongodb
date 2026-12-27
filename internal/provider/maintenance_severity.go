@@ -15,7 +15,7 @@
 package provider
 
 import (
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
 )
 
@@ -72,4 +72,3 @@ func hasFailoverTarget(live *psmdbv1.PerconaServerMongoDB) bool {
 	mongos := live.Spec.Sharding.Mongos
 	return mongos != nil && mongos.Size > 1
 }
-
