@@ -12,7 +12,7 @@ spec:
   components:
     proxy:
       service:
-        serviceType: NodePort
+        type: NodePort
 status:
   phase: Provisioned
 ---

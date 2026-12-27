@@ -189,16 +189,14 @@ func configureExpose(service *corev1alpha1.Service) psmdbv1.Expose {
 		return ex
 	}
 
-	ex.ExposeType = service.ServiceType
+	ex.ExposeType = service.Type
 
 	if service.Annotations != nil {
 		ex.ServiceAnnotations = service.Annotations
 	}
 
-	if service.ServiceType == corev1.ServiceTypeLoadBalancer &&
-		service.LoadBalancerService != nil &&
-		service.LoadBalancerService.SourceRanges != nil {
-		ex.LoadBalancerSourceRanges = service.LoadBalancerService.SourceRanges.NormalizedSourceRanges()
+	if service.Type == corev1.ServiceTypeLoadBalancer && service.LoadBalancerSourceRanges != nil {
+		ex.LoadBalancerSourceRanges = service.LoadBalancerSourceRanges.NormalizedSourceRanges()
 	}
 
 	return ex

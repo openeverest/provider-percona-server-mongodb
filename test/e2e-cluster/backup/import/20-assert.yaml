@@ -13,7 +13,7 @@ kind: BackupClass
 metadata:
   name: percona-backup-mongodb
 spec:
-  supportsImport: true
+  backupImport: Supported
 status:
   (conditions[?type == 'Accepted'].status | [0]): "True"
   (providers[?name == 'percona-server-mongodb'].compatibility | [0]): Compatible

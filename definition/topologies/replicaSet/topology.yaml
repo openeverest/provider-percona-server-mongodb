@@ -446,7 +446,7 @@ ui:
       components:
         externalAccess:
           uiType: select
-          path: spec.components.engine.service.serviceType
+          path: spec.components.engine.service.type
           fieldParams:
             label: "External access"
             defaultValue: "ClusterIP"
@@ -486,7 +486,7 @@ ui:
                   required: true
         engineSourceRanges:
           uiType: list
-          path: spec.components.engine.service.loadBalancerService.sourceRanges
+          path: spec.components.engine.service.loadBalancerSourceRanges
           fieldParams:
             label: "Load balancer source ranges"
             addButtonLabel: "Add range"

@@ -569,7 +569,7 @@ func buildPSMDBTasks(storages []corev1alpha1.InstanceBackupStorage) ([]psmdbv1.B
 			applyBackupParamsToTask(&task, params)
 			if s.Retention != nil {
 				if s.Retention.Type != corev1alpha1.BackupScheduleRetentionTypeCount {
-					return nil, fmt.Errorf("schedule %q: %s retention is not supported by PSMDB, use count", s.Name, s.Retention.Type)
+					return nil, fmt.Errorf("schedule %q: %s retention is not supported by PSMDB, use %s", s.Name, s.Retention.Type, corev1alpha1.BackupScheduleRetentionTypeCount)
 				}
 				task.Retention = &psmdbv1.BackupTaskSpecRetention{
 					Type:              psmdbv1.BackupTaskSpecRetentionTypeCount,

@@ -288,7 +288,7 @@ func TestBuildPSMDBTasksRetention(t *testing.T) {
 				Type:     corev1alpha1.BackupScheduleRetentionTypeTime,
 				Duration: "30d",
 			},
-			wantErr: `schedule "daily": time retention is not supported by PSMDB`,
+			wantErr: `schedule "daily": Time retention is not supported by PSMDB, use Count`,
 		},
 	}
 

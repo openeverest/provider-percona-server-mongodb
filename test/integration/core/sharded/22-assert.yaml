@@ -12,15 +12,14 @@ spec:
   components:
     proxy:
       service:
-        serviceType: LoadBalancer
+        type: LoadBalancer
         annotations:
           service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
           service.beta.kubernetes.io/aws-load-balancer-internal: "true"
-        loadBalancerService:
-          sourceRanges:
-            - "10.0.0.0/8"
-            - "172.16.0.0/12"
-            - "192.168.1.100"
+        loadBalancerSourceRanges:
+          - "10.0.0.0/8"
+          - "172.16.0.0/12"
+          - "192.168.1.100"
 status:
   phase: Provisioned
 ---

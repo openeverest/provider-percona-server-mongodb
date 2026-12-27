@@ -413,7 +413,7 @@ ui:
                 message: "Number of routers must be more than 1 if number of nodes is greater than 1"
         routersExposure:
           uiType: select
-          path: spec.components.proxy.service.serviceType
+          path: spec.components.proxy.service.type
           fieldParams:
             label: "External access"
             helperText: "How clients reach the mongos routers. ClusterIP keeps it reachable only from inside the Kubernetes cluster. Shards and config servers are never reachable directly; clients always go through mongos. For NodePort, see https://openeverest.io/docs/current/networking/nodeport_support/ for how to access your database."
@@ -456,7 +456,7 @@ ui:
                   required: true
         routersSourceRanges:
           uiType: list
-          path: spec.components.proxy.service.loadBalancerService.sourceRanges
+          path: spec.components.proxy.service.loadBalancerSourceRanges
           fieldParams:
             label: "Load balancer source ranges"
             addButtonLabel: "Add range"

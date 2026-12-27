@@ -149,7 +149,7 @@ func metricsClass(name string) *monitoringv1alpha1.MonitoringClass {
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			AuthModes: []commonv1alpha1.AuthMode{{Name: commonv1alpha1.AuthModeAnonymous}},
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+				Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
 			},
 		},
 	}

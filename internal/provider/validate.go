@@ -428,12 +428,12 @@ func validateService(path *field.Path, service *corev1alpha1.Service) field.Erro
 	}
 
 	for _, t := range supportedServiceTypes {
-		if service.ServiceType == t {
+		if service.Type == t {
 			return nil
 		}
 	}
 
-	return field.ErrorList{field.NotSupported(path.Child("service", "serviceType"), service.ServiceType, supportedServiceTypes)}
+	return field.ErrorList{field.NotSupported(path.Child("service", "type"), service.Type, supportedServiceTypes)}
 }
 
 // userSecretKeys are the credential keys required for restoring from

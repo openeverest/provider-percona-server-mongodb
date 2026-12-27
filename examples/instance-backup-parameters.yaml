@@ -21,7 +21,7 @@ spec:
             enabled: true
             cron: "0 2 * * *"
             retention:
-              type: count
+              type: Count
               count: 5
             parameters:
               # "logical" so it works without CSI snapshots; "external" also

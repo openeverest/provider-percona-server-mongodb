@@ -8,6 +8,7 @@ metadata:
     openeverest.io/provider-version: 0.7.3
   name: percona-backup-mongodb
 spec:
+  backupImport: Supported
   backupStorageClasses:
     - authModes:
         - AccessKey
@@ -99,6 +100,7 @@ spec:
     limits:
       maxPITREnabledStorages: 1
       maxStorages: 1
+    pitr: Supported
     pitrParametersSchema:
       openAPIV3Schema:
         description: |-
@@ -137,7 +139,6 @@ spec:
         type: object
     providerRef:
       name: percona-server-mongodb
-    supportsPITR: true
   restoreParametersSchema:
     openAPIV3Schema:
       description: |-
@@ -183,7 +184,6 @@ spec:
             - message: nsFrom and nsTo must be set together
               rule: (!has(self.nsFrom) && !has(self.nsTo)) || (has(self.nsFrom) && has(self.nsTo))
       type: object
-  supportsImport: true
   uiSchema:
     backup:
       components:

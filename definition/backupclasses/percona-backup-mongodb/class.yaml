@@ -6,11 +6,11 @@
 #
 # Fields:
 #   displayName/description: human-readable metadata.
-#   supportsImport: advertise backup import capability to BackupImport validation.
+#   backupImport: Supported advertises backup import capability to BackupImport validation.
 #   backupStorageClasses: BackupStorageClasses the engine writes to, with their
 #     auth modes, the parameters it supports (parametersSchema narrows the
 #     storage class's schema) and the spec.tls settings it honours (tls).
-#   providerManaged.supportsPITR: advertise PITR capability to Restore validation.
+#   providerManaged.pitr: Supported advertises PITR capability to Restore validation.
 #   providerManaged.limits: caps the runtime enforces against Instance.spec.backup.
 #     maxStorages, maxPITREnabledStorages, maxSchedulesPerStorage — unset means unlimited.
 #   parametersSchema.openAPIV3Schema / restoreParametersSchema.openAPIV3Schema:
@@ -25,7 +25,7 @@ description: |
   BackupClass for the Percona Server MongoDB provider. Backups are managed
   natively by Percona Backup for MongoDB (PBM) embedded in the PSMDB operator;
   OpenEverest does not run any side-car Job for this class.
-supportsImport: true
+backupImport: Supported
 backupStorageClasses:
   - name: s3
     authModes:
@@ -42,7 +42,7 @@ backupStorageClasses:
       insecureSkipVerify: Supported
 
 providerManaged:
-  supportsPITR: true
+  pitr: Supported
   limits:
     # PSMDB supports only a single PITR stream per cluster. The provider also
     # enforces this engine-specific rule defensively, but declaring it here

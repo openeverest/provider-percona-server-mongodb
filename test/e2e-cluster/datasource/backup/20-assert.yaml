@@ -18,7 +18,7 @@ spec:
   providerManaged:
     providerRef:
       name: percona-server-mongodb
-    supportsPITR: true
+    pitr: Supported
     limits:
       maxPITREnabledStorages: 1
 status:

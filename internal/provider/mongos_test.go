@@ -103,7 +103,7 @@ func TestConfigureMongosExpose(t *testing.T) {
 		t.Parallel()
 		c := mongosContext(t, corev1alpha1.ComponentSpec{
 			Replicas: pointer.ToInt32(3),
-			Service:  &corev1alpha1.Service{ServiceType: corev1.ServiceTypeLoadBalancer},
+			Service:  &corev1alpha1.Service{Type: corev1.ServiceTypeLoadBalancer},
 		})
 
 		mongos, err := configureMongos(c)

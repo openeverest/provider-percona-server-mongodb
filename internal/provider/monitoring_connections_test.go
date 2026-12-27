@@ -40,7 +40,7 @@ func corootClass() *monitoringv1alpha1.MonitoringClass {
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			AuthModes: []commonv1alpha1.AuthMode{{Name: commonv1alpha1.AuthModeAnonymous}},
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires:    monitoringv1alpha1.SourceRequirements{Connection: true},
+				Requires:    monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}},
 				PodMetadata: &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: []string{"coroot.com/"}},
 			},
 		},
@@ -100,7 +100,7 @@ func TestMonitoringSourcesConnections(t *testing.T) {
 		{
 			name:            "requireTLS: TLS required",
 			objs:            []client.Object{monitorSecret(), withTLS(livePSMDB(psmdbv1.AppStateReady, false, false), psmdbv1.TLSModeRequire)},
-			wantConnections: []corev1alpha1.ConnectionEndpoint{engine(&corev1alpha1.ConnectionTLS{Required: true, CA: ca})},
+			wantConnections: []corev1alpha1.ConnectionEndpoint{engine(&corev1alpha1.ConnectionTLS{Mode: corev1alpha1.ConnectionTLSRequired, CA: ca})},
 		},
 		{
 			name:            "TLS disabled: plaintext only",

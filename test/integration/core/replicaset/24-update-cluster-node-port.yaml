@@ -8,4 +8,4 @@ spec:
   components:
     engine:
       service:
-        serviceType: NodePort
+        type: NodePort

@@ -154,13 +154,16 @@ func connectionTLS(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) *
 	if psmdb.Spec.Secrets != nil && psmdb.Spec.Secrets.SSL != "" {
 		secret = psmdb.Spec.Secrets.SSL
 	}
-	return &corev1alpha1.ConnectionTLS{
-		Required: psmdb.Spec.TLS.Mode == psmdbv1.TLSModeRequire,
+	tls := &corev1alpha1.ConnectionTLS{
 		CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
 			Name: secret,
 			Key:  caKeyInCertificateSecret,
 		}},
 	}
+	if psmdb.Spec.TLS.Mode == psmdbv1.TLSModeRequire {
+		tls.Mode = corev1alpha1.ConnectionTLSRequired
+	}
+	return tls
 }
 
 // renderMonitoringPodAnnotations puts the annotations requested by the bound

@@ -96,7 +96,7 @@ func TestConfigureExpose(t *testing.T) {
 	t.Run("service type and annotations are passed through", func(t *testing.T) {
 		t.Parallel()
 		ex := configureExpose(&corev1alpha1.Service{
-			ServiceType: corev1.ServiceTypeNodePort,
+			Type:        corev1.ServiceTypeNodePort,
 			Annotations: map[string]string{"foo": "bar"},
 		})
 
@@ -108,10 +108,8 @@ func TestConfigureExpose(t *testing.T) {
 	t.Run("LoadBalancer source ranges are normalized", func(t *testing.T) {
 		t.Parallel()
 		ex := configureExpose(&corev1alpha1.Service{
-			ServiceType: corev1.ServiceTypeLoadBalancer,
-			LoadBalancerService: &corev1alpha1.LoadBalancerService{
-				SourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
-			},
+			Type:                     corev1.ServiceTypeLoadBalancer,
+			LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
 		})
 
 		assert.Equal(t, corev1.ServiceTypeLoadBalancer, ex.ExposeType)
@@ -121,10 +119,8 @@ func TestConfigureExpose(t *testing.T) {
 	t.Run("source ranges are ignored unless LoadBalancer", func(t *testing.T) {
 		t.Parallel()
 		ex := configureExpose(&corev1alpha1.Service{
-			ServiceType: corev1.ServiceTypeClusterIP,
-			LoadBalancerService: &corev1alpha1.LoadBalancerService{
-				SourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8"},
-			},
+			Type:                     corev1.ServiceTypeClusterIP,
+			LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8"},
 		})
 
 		assert.Equal(t, corev1.ServiceTypeClusterIP, ex.ExposeType)
@@ -160,7 +156,7 @@ func TestConfigureReplsetsExpose(t *testing.T) {
 		t.Parallel()
 		c := replicaSetContext(t, corev1alpha1.ComponentSpec{
 			Replicas: pointer.ToInt32(3),
-			Service:  &corev1alpha1.Service{ServiceType: corev1.ServiceTypeLoadBalancer},
+			Service:  &corev1alpha1.Service{Type: corev1.ServiceTypeLoadBalancer},
 		})
 
 		replsets, err := configureReplsets(c)
@@ -176,7 +172,7 @@ func TestConfigureReplsetsExpose(t *testing.T) {
 		c := shardedContext(t, nil)
 		c.Instance().Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{
 			Replicas: pointer.ToInt32(3),
-			Service:  &corev1alpha1.Service{ServiceType: corev1.ServiceTypeLoadBalancer},
+			Service:  &corev1alpha1.Service{Type: corev1.ServiceTypeLoadBalancer},
 		}
 
 		replsets, err := configureReplsets(c)
