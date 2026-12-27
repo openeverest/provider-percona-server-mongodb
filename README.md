@@ -91,7 +91,7 @@ The provider chart is published as an OCI artifact to GitHub Container Registry:
 ```bash
 helm install provider-percona-server-mongodb \
   oci://ghcr.io/openeverest/charts/provider-percona-server-mongodb \
-  --version 0.7.0 \
+  --version 0.7.3 \
   --namespace everest-system
 ```
 
@@ -122,7 +122,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-percona-server-mongodb \
-  oci://ghcr.io/openeverest/charts/provider-percona-server-mongodb --version 0.7.0
+  oci://ghcr.io/openeverest/charts/provider-percona-server-mongodb --version 0.7.3
 helm uninstall provider-percona-server-mongodb --namespace everest-system
 ```
 
