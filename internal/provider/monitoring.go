@@ -49,6 +49,24 @@ func prometheusLabelName(key string) string {
 	return invalidPrometheusLabelChars.ReplaceAllString(key, "_")
 }
 
+// applySecretData server-side applies data to the secret name, leaving every
+// other key alone. The secret is usually not the Instance's: the operator
+// generates the users secret, ensureUserSecret and
+// ensureDataSourceCredentials create it without an owner, and OpenEverest v1
+// leaves one behind for every cluster it ran. So the provider writes into it
+// without taking it over (ApplyShared), and an owner reference to the
+// Instance the secret already has stays. Only when the secret does not exist
+// yet, as on the first Sync of an Instance created with PMM, is it created
+// with the Instance as its controller (Apply); the operator then adds its
+// keys to it.
+func applySecretData(c *controller.Context, name string, data map[string][]byte) error {
+	err := c.ApplyShared(&corev1.Secret{ObjectMeta: c.ObjectMeta(name), Data: data})
+	if !apierrors.IsNotFound(err) {
+		return err
+	}
+	return c.Apply(&corev1.Secret{ObjectMeta: c.ObjectMeta(name), Data: data})
+}
+
 // removeSecretData removes the key the provider applied to the secret by
 // applying the secret without it, which leaves every other key alone.
 func removeSecretData(c *controller.Context, name, key string) error {
@@ -61,5 +79,9 @@ func removeSecretData(c *controller.Context, name, key string) error {
 	if _, ok := secret.Data[key]; !ok {
 		return nil
 	}
-	return c.Apply(&corev1.Secret{ObjectMeta: c.ObjectMeta(name)})
+	// Deleted since the read: nothing left to remove.
+	if err := c.ApplyShared(&corev1.Secret{ObjectMeta: c.ObjectMeta(name)}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
 }
