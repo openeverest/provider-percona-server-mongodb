@@ -7,6 +7,13 @@
 
 name: percona-server-mongodb
 
+# How OpenEverest shows the provider, published on the Provider CR. icon is a
+# square PNG or WebP of at most 16 KiB, relative to this directory.
+displayName: MongoDB
+description: MongoDB clusters powered by the Percona Operator. Supports replica sets and sharded topologies.
+vendor: OpenEverest
+icon: icon.png
+
 # Instance-wide parameters (Instance.spec.parameters), a Go type in
 # definition/types.go.
 parametersSchema: Parameters
