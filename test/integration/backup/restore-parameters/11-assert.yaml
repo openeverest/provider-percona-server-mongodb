@@ -26,7 +26,7 @@ spec:
   secrets:
     encryptionKey: rp-psmdb-cluster-mongodb-encryption-key
     sslInternal: rp-psmdb-cluster-ssl-internal
-    users: everest-secrets-rp-psmdb-cluster
+    users: rp-psmdb-cluster-credentials
 status:
   state: ready
 

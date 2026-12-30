@@ -22,4 +22,4 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-psmdb-import-test
+  name: psmdb-import-test-credentials

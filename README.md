@@ -275,13 +275,13 @@ the old data. Keep in mind:
 - Wait until the old `PerconaServerMongoDB` object and its pods are gone.
 - Use the same topology and number of shards and members, storage at least as large, and a
   compatible MongoDB version.
-- The retained `everest-secrets-<name>` Secret is reused, so the old passwords apply even
+- The retained `<name>-credentials` Secret is reused, so the old passwords apply even
   if the new `Instance` sets `userSecretRef`.
 - Hidden members' volumes are not kept; they copy the data again.
 - Volumes of members or shards removed by scaling down are not cleaned up.
 
 To free the storage later, delete the PVCs labelled `app.kubernetes.io/instance=<name>` and
-the Secrets `everest-secrets-<name>`, `internal-<name>-users` and
+the Secrets `<name>-credentials`, `internal-<name>-users` and
 `<name>-mongodb-encryption-key`.
 
 ### Monitoring

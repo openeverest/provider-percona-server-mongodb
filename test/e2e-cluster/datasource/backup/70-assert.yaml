@@ -63,4 +63,4 @@ status:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-psmdb-dest
+  name: psmdb-dest-credentials

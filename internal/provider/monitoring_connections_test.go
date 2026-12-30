@@ -53,7 +53,7 @@ func monitorSecret() *corev1.Secret {
 
 func usersSecret() *corev1.Secret {
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "everest-secrets-" + bindingTestInstance, Namespace: bindingTestNS},
+		ObjectMeta: metav1.ObjectMeta{Name: bindingTestInstance + "-credentials", Namespace: bindingTestNS},
 		Data: map[string][]byte{
 			clusterMonitorUserKey:            []byte("clusterMonitor"),
 			clusterMonitorPasswordKey:        []byte("monitor-pass"),
@@ -175,7 +175,7 @@ func TestMonitoringSourcesConnections(t *testing.T) {
 
 func TestSyncMonitorCredential(t *testing.T) {
 	t.Parallel()
-	const usersSecretName = "everest-secrets-" + bindingTestInstance
+	const usersSecretName = bindingTestInstance + "-credentials"
 
 	t.Run("copies only the cluster monitor user while connections are required", func(t *testing.T) {
 		t.Parallel()

@@ -141,7 +141,7 @@ spec:
       try:
         - script:
             content: |
-              PSMDBPASSWORD="$(kubectl get -n ${NAMESPACE} secret/everest-secrets-psmdb-src -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 --decode)"
+              PSMDBPASSWORD="$(kubectl get -n ${NAMESPACE} secret/psmdb-src-credentials -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 --decode)"
               PSMDBUSER="databaseAdmin"
               PSMDBHOST="$(kubectl get -n ${NAMESPACE} psmdb/psmdb-src -o jsonpath='{.status.host}')"
               CONN_URI="mongodb://${PSMDBUSER}:${PSMDBPASSWORD}@${PSMDBHOST}"
@@ -199,7 +199,7 @@ spec:
       try:
         - script:
             content: |
-              PSMDBPASSWORD="$(kubectl get -n ${NAMESPACE} secret/everest-secrets-psmdb-dest -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 --decode)"
+              PSMDBPASSWORD="$(kubectl get -n ${NAMESPACE} secret/psmdb-dest-credentials -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 --decode)"
               PSMDBUSER="databaseAdmin"
               PSMDBHOST="$(kubectl get -n ${NAMESPACE} psmdb/psmdb-dest -o jsonpath='{.status.host}')"
               CONN_URI="mongodb://${PSMDBUSER}:${PSMDBPASSWORD}@${PSMDBHOST}"

@@ -34,7 +34,7 @@ spec:
             timeout: 2m
             content: |
               set -e
-              secret=everest-secrets-psmdb-hidden
+              secret=psmdb-hidden-credentials
               user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_USER}' | base64 -d)
               pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_PASSWORD}' | base64 -d)
               mongo() {
@@ -76,7 +76,7 @@ spec:
             timeout: 5m
             content: |
               set -e
-              secret=everest-secrets-psmdb-hidden
+              secret=psmdb-hidden-credentials
               user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_USER}' | base64 -d)
               pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_CLUSTER_ADMIN_PASSWORD}' | base64 -d)
 

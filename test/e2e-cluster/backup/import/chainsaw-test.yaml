@@ -101,7 +101,7 @@ spec:
       try:
         - script:
             content: |
-              PSMDBPASSWORD="$(kubectl get -n ${NAMESPACE} secret/everest-secrets-psmdb-import-test -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 --decode)"
+              PSMDBPASSWORD="$(kubectl get -n ${NAMESPACE} secret/psmdb-import-test-credentials -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 --decode)"
               PSMDBUSER="databaseAdmin"
               # Get host from PSMDB status
               PSMDBHOST="$(kubectl get -n ${NAMESPACE} psmdb/psmdb-import-test -o jsonpath='{.status.host}')"

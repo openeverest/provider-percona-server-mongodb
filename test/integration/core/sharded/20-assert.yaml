@@ -186,7 +186,7 @@ spec:
   secrets:
     encryptionKey: test-psmdb-cluster-mongodb-encryption-key
     sslInternal: test-psmdb-cluster-ssl-internal
-    users: everest-secrets-test-psmdb-cluster
+    users: test-psmdb-cluster-credentials
   sharding:
     configsvrReplSet:
       arbiter:

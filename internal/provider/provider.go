@@ -268,7 +268,10 @@ func SyncPSMDB(c *controller.Context) error {
 	psmdb.Spec.Backup = backupSpec
 	preferHiddenForBackups(psmdb)
 
-	usersSecretName := "everest-secrets-" + c.Name()
+	usersSecretName := credentialsSecret(c.Name())
+	if err := moveUsersSecret(c, usersSecretName); err != nil {
+		return err
+	}
 
 	tls, err := tlsParameters(c)
 	if err != nil {
@@ -464,7 +467,12 @@ func unsafeFlags(c *controller.Context) psmdbv1.UnsafeFlags {
 // buildConnectionDetails reads the PSMDB Users secret and combines it with host info
 // to produce a set of well-known connection details.
 func buildConnectionDetails(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) (controller.ConnectionDetails, error) {
-	secretName := "everest-secrets-" + c.Name()
+	// The Secret the cluster reads, which Sync names; credentialsSecret
+	// until the cluster has its spec.
+	secretName := credentialsSecret(c.Name())
+	if psmdb.Spec.Secrets != nil && psmdb.Spec.Secrets.Users != "" {
+		secretName = psmdb.Spec.Secrets.Users
+	}
 	secret := &corev1.Secret{}
 	if err := c.Get(secret, secretName); err != nil {
 		return controller.ConnectionDetails{}, fmt.Errorf("failed to get credentials secret %s: %w", secretName, err)
@@ -550,8 +558,11 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 		return nil
 	}
 
-	// The source Instance's users secret follows the same naming convention.
-	sourceSecretName := "everest-secrets-" + sourceInstanceName
+	// The users Secret the source Instance's cluster reads.
+	sourceSecretName, err := usersSecretOf(c, sourceInstanceName)
+	if err != nil {
+		return err
+	}
 	sourceSecret := &corev1.Secret{}
 	if err := c.Get(sourceSecret, sourceSecretName); err != nil {
 		if apierrors.IsNotFound(err) {

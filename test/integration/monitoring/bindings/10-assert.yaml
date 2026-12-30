@@ -74,12 +74,12 @@ spec:
             - name: metrics
               containerPort: 9216
   secrets:
-    users: everest-secrets-psmdb-bindings
+    users: psmdb-bindings-credentials
 ---
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-psmdb-bindings
+  name: psmdb-bindings-credentials
 type: Opaque
 data:
   MONGODB_DATABASE_ADMIN_USER: dGVzdC11c2Vy

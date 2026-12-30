@@ -3,7 +3,7 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-src-psmdb-cluster
+  name: src-psmdb-cluster-credentials
 type: Opaque
 data:
   MONGODB_DATABASE_ADMIN_USER: dGVzdC11c2Vy

@@ -98,7 +98,7 @@ spec:
         - script:
             content: |
               kubectl -n $NAMESPACE delete in/test-psmdb-cluster psmdb/test-psmdb-cluster --wait=false && sleep 5
-              kubectl -n $NAMESPACE delete secret/everest-secrets-test-psmdb-cluster
+              kubectl -n $NAMESPACE delete secret/test-psmdb-cluster-credentials
               # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
               kubectl -n $NAMESPACE patch psmdb/test-psmdb-cluster -p '{"metadata":{"finalizers":null}}' --type merge
         - wait:
@@ -116,7 +116,7 @@ spec:
         - wait:
             apiVersion: v1
             kind: Secret
-            name: everest-secrets-test-psmdb-cluster
+            name: test-psmdb-cluster-credentials
             for:
               deletion: {}
         - wait:

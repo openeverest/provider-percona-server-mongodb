@@ -26,7 +26,7 @@ spec:
   #   storage:
   #     size: 25Gi
   #   type: psmdb
-  #   userSecretsName: everest-secrets-test-psmdb-cluster
+  #   userSecretsName: test-psmdb-cluster-credentials
   # proxy:
   #   expose:
   #     type: internal
@@ -85,7 +85,7 @@ spec:
   secrets:
     encryptionKey: test-psmdb-cluster-mongodb-encryption-key
     sslInternal: test-psmdb-cluster-ssl-internal
-    users: everest-secrets-test-psmdb-cluster
+    users: test-psmdb-cluster-credentials
   sharding:
     enabled: false
   unsafeFlags:

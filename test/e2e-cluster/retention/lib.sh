@@ -5,7 +5,7 @@ set -e
 k() { kubectl -n "$NAMESPACE" "$@"; }
 
 secret_value() {
-  k get secret "everest-secrets-$NAME" -o jsonpath="{.data.$1}" | base64 -d
+  k get secret "$NAME-credentials" -o jsonpath="{.data.$1}" | base64 -d
 }
 
 mongo() {

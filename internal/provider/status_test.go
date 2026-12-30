@@ -75,7 +75,7 @@ func statusContextWithSpec(t *testing.T, spec oecorev1.InstanceSpec, seeding *co
 		Spec:       spec,
 	}
 	users := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "everest-secrets-" + statusTestName, Namespace: statusTestNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: statusTestName + "-credentials", Namespace: statusTestNamespace},
 		Data: map[string][]byte{
 			psmdbv1.EnvMongoDBDatabaseAdminUser:     []byte("admin"),
 			psmdbv1.EnvMongoDBDatabaseAdminPassword: []byte("secret"),
@@ -777,7 +777,7 @@ func TestStatusWithoutUsersSecret(t *testing.T) {
 			t.Parallel()
 
 			c := statusContext(t, nil, tt.cluster, rolledOut("rs0"))
-			users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "everest-secrets-" + statusTestName, Namespace: statusTestNamespace}}
+			users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: statusTestName + "-credentials", Namespace: statusTestNamespace}}
 			require.NoError(t, c.Client().Delete(context.Background(), users))
 
 			got, err := StatusPSMDB(c)

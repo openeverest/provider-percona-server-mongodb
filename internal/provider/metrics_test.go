@@ -28,7 +28,7 @@ import (
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
-const metricsTestUsersSecret = "everest-secrets-my-mongo"
+const metricsTestUsersSecret = "my-mongo-credentials"
 
 // metricsRequiredContext builds a context for an Instance bound to a class
 // that requires metrics.

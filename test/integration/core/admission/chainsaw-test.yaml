@@ -126,7 +126,7 @@ spec:
         - script:
             content: |
               kubectl -n $NAMESPACE delete in/test-psmdb-admission psmdb/test-psmdb-admission --wait=false && sleep 5
-              kubectl -n $NAMESPACE delete secret/everest-secrets-test-psmdb-admission --ignore-not-found
+              kubectl -n $NAMESPACE delete secret/test-psmdb-admission-credentials --ignore-not-found
               # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
               kubectl -n $NAMESPACE patch psmdb/test-psmdb-admission -p '{"metadata":{"finalizers":null}}' --type merge
         - wait:

@@ -29,7 +29,7 @@ spec:
         - script:
             content: |
               set -e
-              secret=everest-secrets-psmdb-storage-scaling
+              secret=psmdb-storage-scaling-credentials
               user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_USER}' | base64 -d)
               pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 -d)
               kubectl -n $NAMESPACE exec psmdb-storage-scaling-rs0-0 -c mongod -- \
@@ -97,7 +97,7 @@ spec:
                 ! printf '%s\n' \"$current\" | grep -q "^$uid$"
               done
 
-              secret=everest-secrets-psmdb-storage-scaling
+              secret=psmdb-storage-scaling-credentials
               user=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_USER}' | base64 -d)
               pass=$(kubectl -n $NAMESPACE get secret $secret -o jsonpath='{.data.MONGODB_DATABASE_ADMIN_PASSWORD}' | base64 -d)
               docs=$(kubectl -n $NAMESPACE exec psmdb-storage-scaling-rs0-0 -c mongod -- \
