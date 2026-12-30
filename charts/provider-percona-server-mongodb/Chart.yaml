@@ -2,8 +2,8 @@ apiVersion: v2
 name: provider-percona-server-mongodb
 description: A Helm chart for deploying the OpenEverest Percona Server MongoDB provider
 type: application
-version: 0.7.3
-appVersion: "0.7.3"
+version: 0.8.0
+appVersion: "0.8.0"
 keywords:
   - openeverest
   - percona
