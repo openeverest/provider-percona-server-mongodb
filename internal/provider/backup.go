@@ -1509,7 +1509,7 @@ func resolvePointInTimeSource(
 	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate && pitr.Date == nil {
 		return nil, nil, controller.RestoreExecutionStatus{
 			State:   backupv1.RestoreStateFailed,
-			Message: "Restore dataSource.pointInTime.date is required when recoveryTarget is \"date\"",
+			Message: "Restore dataSource.pointInTime.date is required when recoveryTarget is \"Date\"",
 		}, nil
 	}
 
@@ -1523,9 +1523,14 @@ func resolvePointInTimeSource(
 		return nil, nil, *pending, nil
 	}
 
-	out := &psmdbv1.PITRestoreSpec{
-		Type: psmdbv1.PITRestoreType(pitr.RecoveryTarget),
+	pitrType, ok := psmdbPITRestoreType(pitr.RecoveryTarget)
+	if !ok {
+		return nil, nil, controller.RestoreExecutionStatus{
+			State:   backupv1.RestoreStateFailed,
+			Message: fmt.Sprintf("Restore dataSource.pointInTime.recoveryTarget %q is not supported", pitr.RecoveryTarget),
+		}, nil
 	}
+	out := &psmdbv1.PITRestoreSpec{Type: pitrType}
 	if pitr.Date != nil {
 		// PSMDB parses the timezone-less date as node-local time, so normalise
 		// to UTC first.
@@ -1533,6 +1538,20 @@ func resolvePointInTimeSource(
 	}
 
 	return base, out, controller.RestoreExecutionStatus{}, nil
+}
+
+// psmdbPITRestoreType maps a recovery target to the PSMDB operator's
+// restore type. The two are spelled differently ("Date" and "date"), and
+// the operator fails a restore whose type it does not know.
+func psmdbPITRestoreType(target backupv1.RecoveryTarget) (psmdbv1.PITRestoreType, bool) {
+	switch target {
+	case backupv1.RecoveryTargetDate:
+		return psmdbv1.PITRestoreTypeDate, true
+	case backupv1.RecoveryTargetLatest:
+		return psmdbv1.PITRestoreTypeLatest, true
+	default:
+		return "", false
+	}
 }
 
 // selectPITRBaseBackup returns the newest Succeeded Backup on the given stream

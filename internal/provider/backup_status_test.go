@@ -282,3 +282,94 @@ func TestSelectPITRBaseBackupNoBaseFails(t *testing.T) {
 	assert.Contains(t, exec.Message, "No Succeeded backup")
 	assert.Contains(t, exec.Message, target.UTC().Format(time.RFC3339))
 }
+
+// TestResolvePointInTimeSourceRestoreType checks that the recovery target
+// reaches the PSMDB operator in its own spelling: it fails a restore of
+// type "Date" with "undefined pitr restore type".
+func TestResolvePointInTimeSourceRestoreType(t *testing.T) {
+	t.Parallel()
+
+	completed := metav1.NewTime(time.Date(2026, 12, 21, 13, 0, 0, 0, time.UTC))
+	target := metav1.NewTime(time.Date(2026, 12, 21, 14, 0, 0, 0, time.FixedZone("CET", 3600)))
+	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	base := &backupv1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Name: "base", Namespace: "ns"},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
+				InstanceRef: &commonv1.ObjectRef{Name: "db"},
+			},
+			StorageRef: commonv1.ObjectRef{Name: "s1"},
+		},
+		Status: backupv1.BackupStatus{
+			State:       backupv1.BackupStateSucceeded,
+			CompletedAt: &completed,
+		},
+	}
+	scheme := runtime.NewScheme()
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	cl := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			b := obj.(*backupv1.Backup)
+			if b.Spec.Origin.InstanceRef == nil {
+				return nil
+			}
+			return []string{b.Spec.Origin.InstanceRef.Name}
+		}).
+		WithObjects(instance, base).
+		Build()
+	c := controller.NewContext(context.Background(), cl, instance, "percona-server-mongodb")
+
+	restore := func(target backupv1.RecoveryTarget, date *metav1.Time) *backupv1.Restore {
+		return &backupv1.Restore{
+			ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "ns"},
+			Spec: backupv1.RestoreSpec{
+				InstanceRef: commonv1.ObjectRef{Name: "db"},
+				DataSource: backupv1.DataSource{
+					Type: backupv1.DataSourceTypePointInTime,
+					PointInTime: &backupv1.DataSourcePointInTime{
+						Source:         backupv1.StreamSource{StorageRef: commonv1.ObjectRef{Name: "s1"}},
+						RecoveryTarget: target,
+						Date:           date,
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("Date", func(t *testing.T) {
+		t.Parallel()
+		got, spec, exec, err := resolvePointInTimeSource(c, restore(backupv1.RecoveryTargetDate, &target))
+		require.NoError(t, err)
+		assert.Empty(t, exec.State)
+		require.NotNil(t, got)
+		assert.Equal(t, "base", got.Name)
+		require.NotNil(t, spec)
+		assert.Equal(t, psmdbv1.PITRestoreTypeDate, spec.Type)
+		require.NotNil(t, spec.Date)
+		assert.Equal(t, time.UTC, spec.Date.Location())
+		assert.True(t, spec.Date.Time.Time.Equal(target.Time))
+	})
+
+	t.Run("Latest", func(t *testing.T) {
+		t.Parallel()
+		got, spec, exec, err := resolvePointInTimeSource(c, restore(backupv1.RecoveryTargetLatest, nil))
+		require.NoError(t, err)
+		assert.Empty(t, exec.State)
+		require.NotNil(t, got)
+		require.NotNil(t, spec)
+		assert.Equal(t, psmdbv1.PITRestoreTypeLatest, spec.Type)
+		assert.Nil(t, spec.Date)
+	})
+
+	t.Run("unknown target fails the restore", func(t *testing.T) {
+		t.Parallel()
+		_, spec, exec, err := resolvePointInTimeSource(c, restore("Earliest", nil))
+		require.NoError(t, err)
+		assert.Nil(t, spec)
+		assert.Equal(t, backupv1.RestoreStateFailed, exec.State)
+		assert.Contains(t, exec.Message, `"Earliest"`)
+	})
+}
