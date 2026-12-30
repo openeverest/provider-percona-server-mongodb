@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
@@ -43,11 +43,11 @@ func tlsContext(t *testing.T, tls *definition.TLSParameters, approved string, ob
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db", UID: "uid"},
 	}
 	if tls != nil {
@@ -56,7 +56,7 @@ func tlsContext(t *testing.T, tls *definition.TLSParameters, approved string, ob
 		in.Spec.Parameters = &runtime.RawExtension{Raw: raw}
 	}
 	if approved != "" {
-		in.Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: approved}
+		in.Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: approved}
 	}
 
 	// The fake client writes to the objects it is seeded with, and subtests

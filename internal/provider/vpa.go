@@ -24,14 +24,14 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
 )
 
 const defaultVPAStabilizationWindow = 5 * time.Minute
 
-func instanceVPASpec(in *corev1alpha1.Instance) (*psmdbv1.VPASpec, error) {
+func instanceVPASpec(in *oecorev1.Instance) (*psmdbv1.VPASpec, error) {
 	params := definition.Parameters{}
 	if raw := in.Spec.Parameters; raw != nil && len(raw.Raw) > 0 {
 		if err := json.Unmarshal(raw.Raw, &params); err != nil {

@@ -25,9 +25,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/api/v2/contract/definitions"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -91,7 +91,7 @@ func (p *PSMDBProvider) Validate(in controller.ValidationInput) controller.Valid
 	return controller.ValidationResult{Errors: errs}
 }
 
-func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
+func validateStorageTransition(in, old *oecorev1.Instance) field.ErrorList {
 	if old == nil {
 		return nil
 	}
@@ -139,7 +139,7 @@ func validateStorageTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 // members: the size its storage sets, or the engine's for hidden members
 // that set none. ok is false when there is none, which only a legacy
 // Instance can have (see legacyStorageSize).
-func dataVolumeSize(components map[string]corev1alpha1.ComponentSpec, name string) (size resource.Quantity, ok bool) {
+func dataVolumeSize(components map[string]oecorev1.ComponentSpec, name string) (size resource.Quantity, ok bool) {
 	storage := components[name].Storage
 	if name == common.ComponentHidden {
 		storage = hiddenStorage(components[common.ComponentEngine].Storage, storage)
@@ -156,7 +156,7 @@ const storageSizeRequired = "the size of each member's data volume, for example 
 	"OpenEverest picks no size for you"
 
 // hasSize reports whether storage sets a size.
-func hasSize(storage *corev1alpha1.Storage) bool {
+func hasSize(storage *oecorev1.Storage) bool {
 	return storage != nil && !storage.Size.IsZero()
 }
 
@@ -203,7 +203,7 @@ func validateName(name string) field.ErrorList {
 }
 
 // validateDataSource checks the dataSource fields the Instance carries.
-func validateDataSource(in *corev1alpha1.Instance) field.ErrorList {
+func validateDataSource(in *oecorev1.Instance) field.ErrorList {
 	ds := in.Spec.DataSource
 	path := field.NewPath("spec", "dataSource")
 
@@ -212,7 +212,7 @@ func validateDataSource(in *corev1alpha1.Instance) field.ErrorList {
 	}
 
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil {
 			return field.ErrorList{field.Required(path.Child("backup"), "")}
 		}
@@ -221,7 +221,7 @@ func validateDataSource(in *corev1alpha1.Instance) field.ErrorList {
 			return field.ErrorList{field.Required(path.Child("backup", "backupRef", "name"), "")}
 		}
 
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		// The credentials must come from live Instance.
 		if in.Spec.UserSecretRef != nil {
 			return field.ErrorList{field.Forbidden(field.NewPath("spec", "userSecretRef"),
@@ -234,7 +234,7 @@ func validateDataSource(in *corev1alpha1.Instance) field.ErrorList {
 }
 
 // validateEngine validates the engine component spec.
-func validateEngine(components map[string]corev1alpha1.ComponentSpec) field.ErrorList {
+func validateEngine(components map[string]oecorev1.ComponentSpec) field.ErrorList {
 	path := componentsPath.Key(common.ComponentEngine)
 
 	engine, ok := components[common.ComponentEngine]
@@ -303,7 +303,7 @@ func validateLimits(path *field.Path, resources *corev1.ResourceRequirements, wi
 // validateRequestsWithinLimits checks that no component requests more CPU or
 // memory than it is limited to, which Kubernetes would refuse for every pod.
 // Hidden members are checked with what they take from the engine.
-func validateRequestsWithinLimits(components map[string]corev1alpha1.ComponentSpec) field.ErrorList {
+func validateRequestsWithinLimits(components map[string]oecorev1.ComponentSpec) field.ErrorList {
 	var errs field.ErrorList
 	for _, name := range []string{
 		common.ComponentEngine,
@@ -346,7 +346,7 @@ func validateRequestsWithinLimits(components map[string]corev1alpha1.ComponentSp
 // that should be able to become primary. Unset resources and storage match the
 // engine's. supportedFields keeps their count even, and the sharded topology
 // has no hidden members.
-func validateHidden(components map[string]corev1alpha1.ComponentSpec) field.ErrorList {
+func validateHidden(components map[string]oecorev1.ComponentSpec) field.ErrorList {
 	hidden, ok := components[common.ComponentHidden]
 	if !ok || hidden.Replicas == nil {
 		return nil
@@ -385,7 +385,7 @@ func validateHidden(components map[string]corev1alpha1.ComponentSpec) field.Erro
 // validateShardedTopology checks the components of a sharded cluster. The
 // topology requires configServer and proxy, so the runtime has checked they
 // are present.
-func validateShardedTopology(in *corev1alpha1.Instance) field.ErrorList {
+func validateShardedTopology(in *oecorev1.Instance) field.ErrorList {
 	components := in.Spec.Components
 	cfgPath := componentsPath.Key(common.ComponentConfigServer)
 	path := cfgPath.Child("replicas")
@@ -422,7 +422,7 @@ func validateShardedTopology(in *corev1alpha1.Instance) field.ErrorList {
 }
 
 // validateService checks the service type a component asks for.
-func validateService(path *field.Path, service *corev1alpha1.Service) field.ErrorList {
+func validateService(path *field.Path, service *oecorev1.Service) field.ErrorList {
 	if service == nil {
 		return nil
 	}
@@ -467,13 +467,13 @@ func validateUserSecret(c *controller.Context) (field.ErrorList, error) {
 		_, errs, err := validateUserSecretSchema(c, ref.Name)
 		return errs, err
 	}
-	if ds.Type != backupv1alpha1.DataSourceTypeBackup {
+	if ds.Type != backupv1.DataSourceTypeBackup {
 		return nil, nil
 	}
 
 	backupPath := field.NewPath("spec", "dataSource", "backup", "backupRef", "name")
 	name := ds.Backup.BackupRef.Name
-	srcBackup := &backupv1alpha1.Backup{}
+	srcBackup := &backupv1.Backup{}
 	if err := c.Get(srcBackup, name); err != nil {
 		if apierrors.IsNotFound(err) {
 			return field.ErrorList{field.NotFound(backupPath, name)}, nil
@@ -482,7 +482,7 @@ func validateUserSecret(c *controller.Context) (field.ErrorList, error) {
 	}
 
 	switch srcBackup.Spec.Origin.Type {
-	case backupv1alpha1.BackupOriginTypeInstance:
+	case backupv1.BackupOriginTypeInstance:
 		if ref == nil {
 			return nil, nil
 		}
@@ -490,7 +490,7 @@ func validateUserSecret(c *controller.Context) (field.ErrorList, error) {
 			"must not be set when seeding from a backup of an Instance; the credentials are inherited from that Instance",
 		)}, nil
 
-	case backupv1alpha1.BackupOriginTypeExternal:
+	case backupv1.BackupOriginTypeExternal:
 		if ref == nil {
 			return field.ErrorList{field.Required(refPath,
 				"required when seeding from an external backup; it must match the credentials of the Instance that produced the backup",

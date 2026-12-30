@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: dest-psmdb-cluster
@@ -17,7 +17,7 @@ metadata:
 status:
   state: ready
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Restore
 metadata:
   name: dest-psmdb-cluster-datasource

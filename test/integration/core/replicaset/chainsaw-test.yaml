@@ -62,7 +62,7 @@ spec:
                 -p '{"status":{"observedGeneration":'"${generation}"'}}'
         - assert:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: test-psmdb-cluster
@@ -108,7 +108,7 @@ spec:
               # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
               kubectl -n $NAMESPACE patch psmdb/test-psmdb-cluster -p '{"metadata":{"finalizers":null}}' --type merge
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-psmdb-cluster
             for:
@@ -148,7 +148,7 @@ spec:
               # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
               kubectl -n $NAMESPACE patch psmdb/test-psmdb-user-secret -p '{"metadata":{"finalizers":null}}' --type merge
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-psmdb-user-secret
             for:
@@ -194,7 +194,7 @@ spec:
               # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
               kubectl -n $NAMESPACE patch psmdb/test-psmdb-cluster -p '{"metadata":{"finalizers":null}}' --type merge
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-psmdb-cluster
             for:

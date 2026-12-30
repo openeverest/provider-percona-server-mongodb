@@ -21,7 +21,7 @@ import (
 
 // MaintenanceRollingRestart promises that connections merely blip and
 // reconnect while members restart one at a time, with high availability
-// preserved throughout (see api/core/v1alpha1.MaintenanceRollingRestart).
+// preserved throughout (see api/core/v1.MaintenanceRollingRestart).
 // That only holds when every replica set being rolled -- the engine's, and
 // when sharding is enabled, the config server's -- has a second member up
 // to take over while the first one restarts, and mongos has a second pod to

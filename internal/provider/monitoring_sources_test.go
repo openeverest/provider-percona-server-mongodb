@@ -36,9 +36,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -52,7 +52,7 @@ const (
 // bindingContext builds a context for an Instance whose spec.monitoring lists
 // entries; objs are the bindings, destinations, classes, secrets and engine
 // CR that make them resolvable.
-func bindingContext(t *testing.T, entries []corev1alpha1.InstanceMonitoringDestination, objs ...client.Object) (*controller.Context, client.Client) {
+func bindingContext(t *testing.T, entries []oecorev1.InstanceMonitoringDestination, objs ...client.Object) (*controller.Context, client.Client) {
 	t.Helper()
 
 	return bindingContextWith(t, interceptor.Funcs{}, "1G", entries, objs...)
@@ -64,21 +64,21 @@ func bindingContextWith(
 	t *testing.T,
 	funcs interceptor.Funcs,
 	engineMemory string,
-	entries []corev1alpha1.InstanceMonitoringDestination,
+	entries []oecorev1.InstanceMonitoringDestination,
 	objs ...client.Object,
 ) (*controller.Context, client.Client) {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: bindingTestInstance, Namespace: bindingTestNS, UID: "uid"},
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(engineMemory)},
@@ -88,9 +88,9 @@ func bindingContextWith(
 		},
 	}
 	if entries != nil {
-		in.Spec.Monitoring = &corev1alpha1.InstanceMonitoringSpec{Destinations: entries}
+		in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{Destinations: entries}
 	}
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "psmdb"},
 		Spec:       loadProviderSpec(t),
 	}
@@ -102,68 +102,68 @@ func bindingContextWith(
 	return controller.NewContext(context.Background(), cl, in, "psmdb"), cl
 }
 
-func entry(name, destination string) corev1alpha1.InstanceMonitoringDestination {
-	return corev1alpha1.InstanceMonitoringDestination{
+func entry(name, destination string) oecorev1.InstanceMonitoringDestination {
+	return oecorev1.InstanceMonitoringDestination{
 		Name:           name,
-		DestinationRef: commonv1alpha1.MonitoringDestinationRef{Name: destination},
+		DestinationRef: commonv1.MonitoringDestinationRef{Name: destination},
 	}
 }
 
 // acceptedBinding is what core materialises for entry once it has resolved
 // destination, class and mode.
-func acceptedBinding(entryName, destination, class string, mode corev1alpha1.MonitoringExecutionMode) *monitoringv1alpha1.MonitoringBinding {
-	b := &monitoringv1alpha1.MonitoringBinding{
+func acceptedBinding(entryName, destination, class string, mode oecorev1.MonitoringExecutionMode) *monitoringv1.MonitoringBinding {
+	b := &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       bindingTestInstance + "-" + entryName,
 			Namespace:  bindingTestNS,
 			Generation: 1,
 			Labels: map[string]string{
-				monitoringv1alpha1.BindingInstanceLabel: bindingTestInstance,
-				monitoringv1alpha1.BindingEntryLabel:    entryName,
+				monitoringv1.BindingInstanceLabel: bindingTestInstance,
+				monitoringv1.BindingEntryLabel:    entryName,
 			},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: corev1alpha1.GroupVersion.String(),
+				APIVersion: oecorev1.GroupVersion.String(),
 				Kind:       "Instance",
 				Name:       bindingTestInstance,
 				UID:        "uid",
 				Controller: new(true),
 			}},
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
-			InstanceRef:    commonv1alpha1.ObjectRef{Name: bindingTestInstance},
-			DestinationRef: commonv1alpha1.MonitoringDestinationRef{Name: destination},
-			ClassRef:       &commonv1alpha1.ObjectRef{Name: class},
+		Spec: monitoringv1.MonitoringBindingSpec{
+			InstanceRef:    commonv1.ObjectRef{Name: bindingTestInstance},
+			DestinationRef: commonv1.MonitoringDestinationRef{Name: destination},
+			ClassRef:       &commonv1.ObjectRef{Name: class},
 			ExecutionMode:  mode,
 		},
 	}
 	b.Status.Conditions = []metav1.Condition{{
-		Type: monitoringv1alpha1.MonitoringBindingConditionAccepted, Status: metav1.ConditionTrue,
-		Reason: monitoringv1alpha1.ReasonAccepted, ObservedGeneration: 1,
+		Type: monitoringv1.MonitoringBindingConditionAccepted, Status: metav1.ConditionTrue,
+		Reason: monitoringv1.ReasonAccepted, ObservedGeneration: 1,
 	}}
 	return b
 }
 
-func metricsClass(name string) *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func metricsClass(name string) *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			AuthModes: []commonv1alpha1.AuthMode{{Name: commonv1alpha1.AuthModeAnonymous}},
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
+		Spec: monitoringv1.MonitoringClassSpec{
+			AuthModes: []commonv1.AuthMode{{Name: commonv1.AuthModeAnonymous}},
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: monitoringv1.SourceRequirements{Metrics: &monitoringv1.MetricsRequirement{}},
 			},
 		},
 	}
 }
 
-func pmmClass(agentImage string) *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func pmmClass(agentImage string) *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			AuthModes: []commonv1alpha1.AuthMode{{
+		Spec: monitoringv1.MonitoringClassSpec{
+			AuthModes: []commonv1.AuthMode{{
 				Name:        "ServiceAccountToken",
-				Credentials: &commonv1alpha1.CredentialKeys{Required: []string{"token"}},
+				Credentials: &commonv1.CredentialKeys{Required: []string{"token"}},
 			}},
-			ProviderManaged: &monitoringv1alpha1.ProviderManagedFulfilment{
+			ProviderManaged: &monitoringv1.ProviderManagedFulfilment{
 				Integration: pmmIntegration,
 				AgentImage:  agentImage,
 			},
@@ -173,21 +173,21 @@ func pmmClass(agentImage string) *monitoringv1alpha1.MonitoringClass {
 
 // destination authenticates with a ServiceAccountToken from secret, or as
 // Anonymous without one.
-func destination(name, class, url, secret string) *monitoringv1alpha1.MonitoringDestination {
-	d := &monitoringv1alpha1.MonitoringDestination{
+func destination(name, class, url, secret string) *monitoringv1.MonitoringDestination {
+	d := &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: bindingTestNS},
-		Spec: monitoringv1alpha1.MonitoringDestinationSpec{
-			ClassRef:       commonv1alpha1.ObjectRef{Name: class},
-			Authentication: commonv1alpha1.Authentication{Mode: commonv1alpha1.AuthModeAnonymous},
+		Spec: monitoringv1.MonitoringDestinationSpec{
+			ClassRef:       commonv1.ObjectRef{Name: class},
+			Authentication: commonv1.Authentication{Mode: commonv1.AuthModeAnonymous},
 		},
 	}
 	if url != "" {
 		d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"` + url + `"}`)}
 	}
 	if secret != "" {
-		d.Spec.Authentication = commonv1alpha1.Authentication{
+		d.Spec.Authentication = commonv1.Authentication{
 			Mode:                 "ServiceAccountToken",
-			CredentialsSecretRef: &commonv1alpha1.SecretRef{Name: secret},
+			CredentialsSecretRef: &commonv1.SecretRef{Name: secret},
 		}
 	}
 	return d
@@ -245,8 +245,8 @@ func TestGeneratedProviderPublishesNativeLogs(t *testing.T) {
 
 	logs := loadProviderSpec(t).Monitoring.ComponentTypes["mongod"].Logs
 	require.NotNil(t, logs)
-	assert.Equal(t, corev1alpha1.LogsSourceNative, logs.Source)
-	assert.Equal(t, []corev1alpha1.MonitoringLogType{
+	assert.Equal(t, oecorev1.LogsSourceNative, logs.Source)
+	assert.Equal(t, []oecorev1.MonitoringLogType{
 		{Type: mongodbLogType},
 		{Type: auditLogType, Sensitive: true},
 	}, logs.Types)
@@ -258,8 +258,8 @@ func TestMetricsExporterRequired(t *testing.T) {
 	t.Run("an ExtensionManaged binding whose class requires metrics requires the exporter", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
-			acceptedBinding("prom", "prom-dst", "prometheus", corev1alpha1.MonitoringExecutionModeExtensionManaged),
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
+			acceptedBinding("prom", "prom-dst", "prometheus", oecorev1.MonitoringExecutionModeExtensionManaged),
 			destination("prom-dst", "prometheus", "", ""),
 			metricsClass("prometheus"),
 		)
@@ -272,8 +272,8 @@ func TestMetricsExporterRequired(t *testing.T) {
 	t.Run("a ProviderManaged pmm binding alone does not", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-dst")},
-			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-dst")},
+			acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 			pmmClass("percona/pmm-client:3.8.0"),
 			livePSMDB(psmdbv1.AppStateReady, false, true),
@@ -298,9 +298,9 @@ func TestMetricsExporterRequired(t *testing.T) {
 		t.Parallel()
 
 		c, _ := bindingContext(t, nil, livePSMDB(psmdbv1.AppStateReady, false, false))
-		c.Instance().Spec.Monitoring = &corev1alpha1.InstanceMonitoringSpec{
-			Sources: &corev1alpha1.InstanceMonitoringSources{
-				Metrics: &corev1alpha1.InstanceMetricsSource{Policy: corev1alpha1.MonitoringSourcePolicyAlways},
+		c.Instance().Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{
+			Sources: &oecorev1.InstanceMonitoringSources{
+				Metrics: &oecorev1.InstanceMetricsSource{Policy: oecorev1.MonitoringSourcePolicyAlways},
 			},
 		}
 
@@ -312,7 +312,7 @@ func TestMetricsExporterRequired(t *testing.T) {
 	t.Run("while an entry has no binding yet the live sidecar is held", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
 			livePSMDB(psmdbv1.AppStateReady, false, true),
 		)
 
@@ -324,7 +324,7 @@ func TestMetricsExporterRequired(t *testing.T) {
 	t.Run("while an entry has no binding yet and nothing is live, nothing is added", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("prom", "prom-dst")})
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("prom", "prom-dst")})
 
 		required, err := metricsExporterRequired(c)
 		require.NoError(t, err)
@@ -334,8 +334,8 @@ func TestMetricsExporterRequired(t *testing.T) {
 	t.Run("switching backends keeps the live sidecar until the new entry has a binding", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("vm", "vm-dst")},
-			acceptedBinding("prom", "prom-dst", "prometheus", corev1alpha1.MonitoringExecutionModeExtensionManaged),
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("vm", "vm-dst")},
+			acceptedBinding("prom", "prom-dst", "prometheus", oecorev1.MonitoringExecutionModeExtensionManaged),
 			destination("prom-dst", "prometheus", "", ""),
 			metricsClass("prometheus"),
 			livePSMDB(psmdbv1.AppStateReady, false, true),
@@ -349,8 +349,8 @@ func TestMetricsExporterRequired(t *testing.T) {
 	t.Run("configureMetricsExporter follows the requirement", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
-			acceptedBinding("prom", "prom-dst", "prometheus", corev1alpha1.MonitoringExecutionModeExtensionManaged),
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
+			acceptedBinding("prom", "prom-dst", "prometheus", oecorev1.MonitoringExecutionModeExtensionManaged),
 			destination("prom-dst", "prometheus", "", ""),
 			metricsClass("prometheus"),
 		)
@@ -370,14 +370,14 @@ func TestMonitoringSources(t *testing.T) {
 	t.Parallel()
 
 	p := &PSMDBProvider{}
-	logComponents := func(s *corev1alpha1.MonitoringSources) []string {
+	logComponents := func(s *oecorev1.MonitoringSources) []string {
 		out := make([]string, 0, len(s.Logs))
 		for _, stream := range s.Logs {
 			out = append(out, stream.Component)
 		}
 		return out
 	}
-	endpointComponents := func(s *corev1alpha1.MonitoringSources) []string {
+	endpointComponents := func(s *oecorev1.MonitoringSources) []string {
 		out := make([]string, 0, len(s.Metrics))
 		for _, ep := range s.Metrics {
 			out = append(out, ep.Component)
@@ -407,7 +407,7 @@ func TestMonitoringSources(t *testing.T) {
 		for _, stream := range s.Logs {
 			assert.Equal(t, "mongodb", stream.Kind)
 			assert.Equal(t, []string{mongodbLogType}, stream.Types)
-			assert.Equal(t, corev1alpha1.LogFormatJSON, stream.Format)
+			assert.Equal(t, oecorev1.LogFormatJSON, stream.Format)
 			assert.Empty(t, stream.MultilineStart)
 			assert.Equal(t, map[string]string{
 				controller.InstanceLabel:  bindingTestInstance,

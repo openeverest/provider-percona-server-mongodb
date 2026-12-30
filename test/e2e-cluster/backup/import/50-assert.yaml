@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: psmdb-import-test
@@ -11,7 +11,7 @@ status:
 ---
 # The explicit Restore CR seeds the running Instance from the imported
 # (external) Backup CR discovered by the BackupImport.
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Restore
 metadata:
   name: psmdb-import-test-datasource

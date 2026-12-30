@@ -209,6 +209,7 @@ spec:
               type: string
           type: object
       type: mongod
+  defaultTopology: replicaSet
   defaultVersion: 8.0.32
   monitoring:
     componentTypes:

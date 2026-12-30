@@ -1,6 +1,6 @@
 # The smallest replica-set Instance: the engine, with nothing set but the
 # storage size it requires.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-psmdb-minimal-rs

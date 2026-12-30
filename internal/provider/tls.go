@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/yaml"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
@@ -63,7 +63,7 @@ func tlsParameters(c *controller.Context) (definition.TLSParameters, error) {
 }
 
 // instanceTLSParameters returns the TLS parameters of in with defaults applied.
-func instanceTLSParameters(in *corev1alpha1.Instance) (definition.TLSParameters, error) {
+func instanceTLSParameters(in *oecorev1.Instance) (definition.TLSParameters, error) {
 	params := definition.Parameters{}
 	if raw := in.Spec.Parameters; raw != nil && len(raw.Raw) > 0 {
 		if err := json.Unmarshal(raw.Raw, &params); err != nil {
@@ -314,7 +314,7 @@ var (
 
 // validateTLS checks the TLS parameters on their own. validateTLSReferences
 // checks the certificate secrets and what a running instance can't change.
-func validateTLS(in *corev1alpha1.Instance) field.ErrorList {
+func validateTLS(in *oecorev1.Instance) field.ErrorList {
 	tls, err := instanceTLSParameters(in)
 	if err != nil {
 		return field.ErrorList{field.InternalError(field.NewPath("spec", "parameters"), err)}
@@ -378,7 +378,7 @@ func validateIssuer(path *field.Path, issuer *definition.IssuerReference) field.
 // certificate source brings a new CA, which members still on the old one
 // wouldn't trust. validateTLSChange checks the same at reconcile time, against
 // the PerconaServerMongoDB.
-func validateTLSTransition(in, old *corev1alpha1.Instance) field.ErrorList {
+func validateTLSTransition(in, old *oecorev1.Instance) field.ErrorList {
 	if old == nil || !reconciledBefore(old) {
 		return nil
 	}
@@ -408,7 +408,7 @@ func validateTLSTransition(in, old *corev1alpha1.Instance) field.ErrorList {
 // provider, and keeps it from then on. The phase does not tell: an Instance
 // stays Pending until its database is first available, long after its members
 // were started.
-func reconciledBefore(in *corev1alpha1.Instance) bool {
+func reconciledBefore(in *oecorev1.Instance) bool {
 	return in.Status.Version != ""
 }
 

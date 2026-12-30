@@ -20,12 +20,12 @@ import (
 
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
 )
 
-func instanceStorageScalingSpec(in *corev1alpha1.Instance) (*psmdbv1.StorageScalingSpec, error) {
+func instanceStorageScalingSpec(in *oecorev1.Instance) (*psmdbv1.StorageScalingSpec, error) {
 	params := definition.Parameters{}
 	if raw := in.Spec.Parameters; raw != nil && len(raw.Raw) > 0 {
 		if err := json.Unmarshal(raw.Raw, &params); err != nil {

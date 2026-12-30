@@ -24,7 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -36,7 +36,7 @@ func TestInstanceStorageScalingSpec(t *testing.T) {
 	t.Run("expansion is always enabled while shrink is opt in", func(t *testing.T) {
 		t.Parallel()
 
-		spec, err := instanceStorageScalingSpec(&corev1alpha1.Instance{})
+		spec, err := instanceStorageScalingSpec(&oecorev1.Instance{})
 
 		require.NoError(t, err)
 		require.NotNil(t, spec)
@@ -57,8 +57,8 @@ func TestInstanceStorageScalingSpec(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		spec, err := instanceStorageScalingSpec(&corev1alpha1.Instance{
-			Spec: corev1alpha1.InstanceSpec{
+		spec, err := instanceStorageScalingSpec(&oecorev1.Instance{
+			Spec: oecorev1.InstanceSpec{
 				Parameters: &runtime.RawExtension{Raw: raw},
 			},
 		})
@@ -74,8 +74,8 @@ func TestInstanceStorageScalingSpec(t *testing.T) {
 	t.Run("invalid parameters remain an explicit error", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := instanceStorageScalingSpec(&corev1alpha1.Instance{
-			Spec: corev1alpha1.InstanceSpec{
+		_, err := instanceStorageScalingSpec(&oecorev1.Instance{
+			Spec: oecorev1.InstanceSpec{
 				Parameters: &runtime.RawExtension{Raw: []byte(`{"storageScaling":`)},
 			},
 		})
@@ -92,12 +92,12 @@ func TestValidateStorageTransition(t *testing.T) {
 		t.Run(component, func(t *testing.T) {
 			t.Parallel()
 
-			old := &corev1alpha1.Instance{
-				Spec: corev1alpha1.InstanceSpec{
-					Components: map[string]corev1alpha1.ComponentSpec{
+			old := &oecorev1.Instance{
+				Spec: oecorev1.InstanceSpec{
+					Components: map[string]oecorev1.ComponentSpec{
 						component: {
 							Replicas: pointer.ToInt32(2),
-							Storage: &corev1alpha1.Storage{
+							Storage: &oecorev1.Storage{
 								Size: resource.MustParse("12Gi"),
 							},
 						},
@@ -131,26 +131,26 @@ func TestValidateStorageTransition(t *testing.T) {
 func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
 	t.Parallel()
 
-	sized := func(size string) *corev1alpha1.Storage {
-		return &corev1alpha1.Storage{Size: resource.MustParse(size)}
+	sized := func(size string) *oecorev1.Storage {
+		return &oecorev1.Storage{Size: resource.MustParse(size)}
 	}
-	instanceWithHidden := func(engine, hidden *corev1alpha1.Storage, hiddenReplicas *int32) *corev1alpha1.Instance {
-		return &corev1alpha1.Instance{
-			Spec: corev1alpha1.InstanceSpec{
-				Components: map[string]corev1alpha1.ComponentSpec{
+	instanceWithHidden := func(engine, hidden *oecorev1.Storage, hiddenReplicas *int32) *oecorev1.Instance {
+		return &oecorev1.Instance{
+			Spec: oecorev1.InstanceSpec{
+				Components: map[string]oecorev1.ComponentSpec{
 					common.ComponentEngine: {Storage: engine},
 					common.ComponentHidden: {Replicas: hiddenReplicas, Storage: hidden},
 				},
 			},
 		}
 	}
-	instance := func(engine, hidden *corev1alpha1.Storage) *corev1alpha1.Instance {
+	instance := func(engine, hidden *oecorev1.Storage) *oecorev1.Instance {
 		return instanceWithHidden(engine, hidden, pointer.ToInt32(2))
 	}
 
 	tests := []struct {
 		name         string
-		old, updated *corev1alpha1.Instance
+		old, updated *oecorev1.Instance
 		want         []string
 	}{
 		{
@@ -162,7 +162,7 @@ func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
 		{
 			name:    "a storage without a size is no shrink",
 			old:     instance(sized("50Gi"), nil),
-			updated: instance(&corev1alpha1.Storage{}, nil),
+			updated: instance(&oecorev1.Storage{}, nil),
 		},
 		{
 			// A legacy Instance's volumes hold an earlier release's
@@ -176,7 +176,7 @@ func TestValidateStorageTransitionComparesTheSizesMembersGet(t *testing.T) {
 			// Reported once, on the engine the hidden members follow.
 			name:    "hidden members following the engine shrink with it",
 			old:     instance(sized("50Gi"), nil),
-			updated: instance(sized("40Gi"), &corev1alpha1.Storage{}),
+			updated: instance(sized("40Gi"), &oecorev1.Storage{}),
 			want:    []string{"spec.components[engine].storage.size"},
 		},
 		{

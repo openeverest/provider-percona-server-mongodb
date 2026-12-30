@@ -32,10 +32,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/api/v2/contract"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -49,14 +49,14 @@ const providerSpecPath = "../../charts/provider-percona-server-mongodb/generated
 
 // loadProviderSpec reads the shipped provider spec so user-secret
 // validation exercises the schema real users hit.
-func loadProviderSpec(t *testing.T) corev1alpha1.ProviderSpec {
+func loadProviderSpec(t *testing.T) oecorev1.ProviderSpec {
 	t.Helper()
 
 	raw, err := os.ReadFile(filepath.Clean(providerSpecPath))
 	require.NoError(t, err)
 
 	var providerSpec struct {
-		Spec corev1alpha1.ProviderSpec `json:"spec"`
+		Spec oecorev1.ProviderSpec `json:"spec"`
 	}
 	require.NoError(t, yaml.Unmarshal(raw, &providerSpec))
 
@@ -73,17 +73,17 @@ func userSecret(name string, data map[string]string) *corev1.Secret {
 	}
 }
 
-func backupWithOrigin(name string, originType backupv1alpha1.BackupOriginType) *backupv1alpha1.Backup {
-	origin := backupv1alpha1.BackupOrigin{Type: originType}
+func backupWithOrigin(name string, originType backupv1.BackupOriginType) *backupv1.Backup {
+	origin := backupv1.BackupOrigin{Type: originType}
 	switch originType {
-	case backupv1alpha1.BackupOriginTypeInstance:
-		origin.InstanceRef = &commonv1alpha1.ObjectRef{Name: "source-instance"}
-	case backupv1alpha1.BackupOriginTypeExternal:
-		origin.External = &backupv1alpha1.BackupOriginExternal{Path: "some/path"}
+	case backupv1.BackupOriginTypeInstance:
+		origin.InstanceRef = &commonv1.ObjectRef{Name: "source-instance"}
+	case backupv1.BackupOriginTypeExternal:
+		origin.External = &backupv1.BackupOriginExternal{Path: "some/path"}
 	}
-	return &backupv1alpha1.Backup{
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec:       backupv1alpha1.BackupSpec{Origin: origin},
+		Spec:       backupv1.BackupSpec{Origin: origin},
 	}
 }
 
@@ -114,19 +114,19 @@ func TestProviderUIAllowsBidirectionalStorageScaling(t *testing.T) {
 	}
 }
 
-func dataSourceBackup(backupName string) *backupv1alpha1.DataSource {
-	return &backupv1alpha1.DataSource{
-		Type: backupv1alpha1.DataSourceTypeBackup,
-		Backup: &backupv1alpha1.DataSourceBackup{
-			BackupRef: commonv1alpha1.ObjectRef{Name: backupName},
+func dataSourceBackup(backupName string) *backupv1.DataSource {
+	return &backupv1.DataSource{
+		Type: backupv1.DataSourceTypeBackup,
+		Backup: &backupv1.DataSourceBackup{
+			BackupRef: commonv1.ObjectRef{Name: backupName},
 		},
 	}
 }
 
 func TestValidateReferences(t *testing.T) {
-	validEngine := corev1alpha1.ComponentSpec{
+	validEngine := oecorev1.ComponentSpec{
 		Replicas: pointer.ToInt32(3),
-		Storage: &corev1alpha1.Storage{
+		Storage: &oecorev1.Storage{
 			Size: resource.MustParse("1Gi"),
 		},
 		Resources: &corev1.ResourceRequirements{
@@ -144,18 +144,18 @@ func TestValidateReferences(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		instance  *corev1alpha1.Instance
-		backup    *backupv1alpha1.Backup
+		instance  *oecorev1.Instance
+		backup    *backupv1.Backup
 		secret    *corev1.Secret
 		expectErr string
 	}{
 		{
 			name: "no dataSource with valid userSecretRef",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+				Spec: oecorev1.InstanceSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
@@ -164,11 +164,11 @@ func TestValidateReferences(t *testing.T) {
 		},
 		{
 			name: "userSecretRef missing secret",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+				Spec: oecorev1.InstanceSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
@@ -177,11 +177,11 @@ func TestValidateReferences(t *testing.T) {
 		},
 		{
 			name: "userSecret schema validation fails",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+				Spec: oecorev1.InstanceSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
@@ -191,60 +191,60 @@ func TestValidateReferences(t *testing.T) {
 		},
 		{
 			name: "instance backup forbids userSecretRef",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					DataSource:    dataSourceBackup("live-backup"),
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
 			},
-			backup:    backupWithOrigin("live-backup", backupv1alpha1.BackupOriginTypeInstance),
+			backup:    backupWithOrigin("live-backup", backupv1.BackupOriginTypeInstance),
 			secret:    userSecret("user-secret", userSecretData),
 			expectErr: "spec.userSecretRef: Forbidden: must not be set when seeding from a backup of an Instance",
 		},
 		{
 			name: "instance backup without userSecretRef",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					DataSource: dataSourceBackup("live-backup"),
-					Components: map[string]corev1alpha1.ComponentSpec{
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
 			},
-			backup: backupWithOrigin("live-backup", backupv1alpha1.BackupOriginTypeInstance),
+			backup: backupWithOrigin("live-backup", backupv1.BackupOriginTypeInstance),
 		},
 		{
 			name: "external backup without userSecretRef",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					DataSource: dataSourceBackup("imported-backup"),
-					Components: map[string]corev1alpha1.ComponentSpec{
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
 			},
-			backup:    backupWithOrigin("imported-backup", backupv1alpha1.BackupOriginTypeExternal),
+			backup:    backupWithOrigin("imported-backup", backupv1.BackupOriginTypeExternal),
 			expectErr: "spec.userSecretRef: Required value: required when seeding from an external backup",
 		},
 		{
 			name: "external backup with userSecretRef",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					DataSource:    dataSourceBackup("imported-backup"),
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
 			},
-			backup: backupWithOrigin("imported-backup", backupv1alpha1.BackupOriginTypeExternal),
+			backup: backupWithOrigin("imported-backup", backupv1.BackupOriginTypeExternal),
 			secret: userSecret("user-secret", map[string]string{
 				"MONGODB_BACKUP_USER":              "backup",
 				"MONGODB_BACKUP_PASSWORD":          "backup-secret",
@@ -260,17 +260,17 @@ func TestValidateReferences(t *testing.T) {
 		},
 		{
 			name: "external backup with userSecretRef missing MONGODB_USER_ADMIN_USER",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					DataSource:    dataSourceBackup("imported-backup"),
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
 			},
-			backup: backupWithOrigin("imported-backup", backupv1alpha1.BackupOriginTypeExternal),
+			backup: backupWithOrigin("imported-backup", backupv1.BackupOriginTypeExternal),
 			secret: userSecret("user-secret", map[string]string{
 				"MONGODB_BACKUP_USER":              "backup",
 				"MONGODB_BACKUP_PASSWORD":          "backup-secret",
@@ -286,17 +286,17 @@ func TestValidateReferences(t *testing.T) {
 		},
 		{
 			name: "external backup with userSecretRef empty MONGODB_USER_ADMIN_USER",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					DataSource:    dataSourceBackup("imported-backup"),
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
 			},
-			backup: backupWithOrigin("imported-backup", backupv1alpha1.BackupOriginTypeExternal),
+			backup: backupWithOrigin("imported-backup", backupv1.BackupOriginTypeExternal),
 			secret: userSecret("user-secret", map[string]string{
 				"MONGODB_BACKUP_USER":              "backup",
 				"MONGODB_BACKUP_PASSWORD":          "backup-secret",
@@ -313,12 +313,12 @@ func TestValidateReferences(t *testing.T) {
 		},
 		{
 			name: "backup not found",
-			instance: &corev1alpha1.Instance{
+			instance: &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "test-instance"},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					DataSource:    dataSourceBackup("missing-backup"),
-					UserSecretRef: &commonv1alpha1.SecretRef{Name: "user-secret"},
-					Components: map[string]corev1alpha1.ComponentSpec{
+					UserSecretRef: &commonv1.SecretRef{Name: "user-secret"},
+					Components: map[string]oecorev1.ComponentSpec{
 						common.ComponentEngine: validEngine,
 					},
 				},
@@ -332,11 +332,11 @@ func TestValidateReferences(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
 			require.NoError(t, corev1.AddToScheme(scheme))
-			require.NoError(t, corev1alpha1.AddToScheme(scheme))
-			require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+			require.NoError(t, oecorev1.AddToScheme(scheme))
+			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-			provider := &corev1alpha1.Provider{
+			provider := &oecorev1.Provider{
 				ObjectMeta: metav1.ObjectMeta{Name: "psmdb"},
 				Spec:       loadProviderSpec(t),
 			}
@@ -403,7 +403,7 @@ func TestDataSourceSeeded(t *testing.T) {
 		metav1.ConditionUnknown: false,
 	} {
 		instance := testBackupInstance()
-		instance.Status.Conditions = []metav1.Condition{{Type: corev1alpha1.ConditionDataSourceReady, Status: status}}
+		instance.Status.Conditions = []metav1.Condition{{Type: oecorev1.ConditionDataSourceReady, Status: status}}
 		assert.Equal(t, want, dataSourceSeeded(backupTestContext(t, instance)), status)
 	}
 }

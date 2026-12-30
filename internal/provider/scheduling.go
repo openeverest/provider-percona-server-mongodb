@@ -22,7 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -32,8 +32,8 @@ import (
 // set none: v1's default pod scheduling policy, which prefers one pod per
 // node and still schedules every pod on a single-node cluster. Its term
 // names no pods: placePods fills in the component's own.
-func defaultSchedulingPolicy() *commonv1alpha1.SchedulingPolicy {
-	return &commonv1alpha1.SchedulingPolicy{
+func defaultSchedulingPolicy() *commonv1.SchedulingPolicy {
+	return &commonv1.SchedulingPolicy{
 		Affinity: &corev1.Affinity{
 			PodAntiAffinity: &corev1.PodAntiAffinity{
 				PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
@@ -67,7 +67,7 @@ func applyScheduling(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB)
 // scheduleMultiAZ places one component's pods. The policy is atomic: unset,
 // it is defaultSchedulingPolicy; set, it replaces it whole, so {} places the
 // pods anywhere.
-func scheduleMultiAZ(az *psmdbv1.MultiAZ, policy *commonv1alpha1.SchedulingPolicy, podLabels map[string]string) {
+func scheduleMultiAZ(az *psmdbv1.MultiAZ, policy *commonv1.SchedulingPolicy, podLabels map[string]string) {
 	if policy == nil {
 		policy = defaultSchedulingPolicy()
 	}

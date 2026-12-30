@@ -38,9 +38,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/backupstorageclasses/v2"
 	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
@@ -53,40 +53,40 @@ import (
 
 func TestBackupAgentImage(t *testing.T) {
 	t.Parallel()
-	spec := &corev1alpha1.ProviderSpec{
-		Components: map[string]corev1alpha1.Component{common.ComponentBackupAgent: {Type: "backup"}},
-		ComponentTypes: map[string]corev1alpha1.ComponentType{"backup": {
+	spec := &oecorev1.ProviderSpec{
+		Components: map[string]oecorev1.Component{common.ComponentBackupAgent: {Type: "backup"}},
+		ComponentTypes: map[string]oecorev1.ComponentType{"backup": {
 			DefaultVersion: "new",
-			Versions:       []corev1alpha1.ComponentVersion{{Version: "old", Image: "pbm:old"}, {Version: "new", Image: "pbm:new"}},
+			Versions:       []oecorev1.ComponentVersion{{Version: "old", Image: "pbm:old"}, {Version: "new", Image: "pbm:new"}},
 		}},
 		DefaultVersion: "latest",
-		Versions: []corev1alpha1.VersionBundle{
+		Versions: []oecorev1.VersionBundle{
 			{Name: "latest", Components: map[string]string{common.ComponentBackupAgent: "new"}},
 			{Name: "previous", Components: map[string]string{common.ComponentBackupAgent: "old"}},
 		},
 	}
 	tests := map[string]struct {
-		instance corev1alpha1.Instance
+		instance oecorev1.Instance
 		want     string
 	}{
 		"default bundle": {want: "pbm:new"},
 		"bundle frozen in status": {
-			instance: corev1alpha1.Instance{Status: corev1alpha1.InstanceStatus{Version: "previous"}},
+			instance: oecorev1.Instance{Status: oecorev1.InstanceStatus{Version: "previous"}},
 			want:     "pbm:old",
 		},
 		"bundle chosen in spec": {
-			instance: corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{Version: "previous"}},
+			instance: oecorev1.Instance{Spec: oecorev1.InstanceSpec{Version: "previous"}},
 			want:     "pbm:old",
 		},
 		"version resolved on the component": {
-			instance: corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
+			instance: oecorev1.Instance{Spec: oecorev1.InstanceSpec{
 				Version:    "latest",
-				Components: map[string]corev1alpha1.ComponentSpec{common.ComponentBackupAgent: {Version: "old"}},
+				Components: map[string]oecorev1.ComponentSpec{common.ComponentBackupAgent: {Version: "old"}},
 			}},
 			want: "pbm:old",
 		},
 		"unknown bundle falls back to the default": {
-			instance: corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{Version: "gone"}},
+			instance: oecorev1.Instance{Spec: oecorev1.InstanceSpec{Version: "gone"}},
 			want:     "pbm:new",
 		},
 	}
@@ -101,7 +101,7 @@ func TestBackupAgentImage(t *testing.T) {
 func TestSelectMainStorageName(t *testing.T) {
 	tests := []struct {
 		name     string
-		storages []corev1alpha1.InstanceBackupStorage
+		storages []oecorev1.InstanceBackupStorage
 		want     string
 	}{
 		{
@@ -111,40 +111,40 @@ func TestSelectMainStorageName(t *testing.T) {
 		},
 		{
 			name: "single storage without PITR returns its name",
-			storages: []corev1alpha1.InstanceBackupStorage{
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "s3-main"}},
+			storages: []oecorev1.InstanceBackupStorage{
+				{StorageRef: commonv1.ObjectRef{Name: "s3-main"}},
 			},
 			want: "s3-main",
 		},
 		{
 			name: "no PITR storage — first entry wins",
-			storages: []corev1alpha1.InstanceBackupStorage{
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "first"}},
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "second"}},
+			storages: []oecorev1.InstanceBackupStorage{
+				{StorageRef: commonv1.ObjectRef{Name: "first"}},
+				{StorageRef: commonv1.ObjectRef{Name: "second"}},
 			},
 			want: "first",
 		},
 		{
 			name: "second storage has PITR — it wins over first",
-			storages: []corev1alpha1.InstanceBackupStorage{
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "first"}},
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "second"}, PITR: &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}},
+			storages: []oecorev1.InstanceBackupStorage{
+				{StorageRef: commonv1.ObjectRef{Name: "first"}},
+				{StorageRef: commonv1.ObjectRef{Name: "second"}, PITR: &oecorev1.InstanceBackupStoragePITR{Enabled: true}},
 			},
 			want: "second",
 		},
 		{
 			name: "first storage has PITR — it wins",
-			storages: []corev1alpha1.InstanceBackupStorage{
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "first"}, PITR: &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}},
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "second"}},
+			storages: []oecorev1.InstanceBackupStorage{
+				{StorageRef: commonv1.ObjectRef{Name: "first"}, PITR: &oecorev1.InstanceBackupStoragePITR{Enabled: true}},
+				{StorageRef: commonv1.ObjectRef{Name: "second"}},
 			},
 			want: "first",
 		},
 		{
 			name: "PITR present but disabled — falls back to first",
-			storages: []corev1alpha1.InstanceBackupStorage{
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "first"}},
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "second"}, PITR: &corev1alpha1.InstanceBackupStoragePITR{Enabled: false}},
+			storages: []oecorev1.InstanceBackupStorage{
+				{StorageRef: commonv1.ObjectRef{Name: "first"}},
+				{StorageRef: commonv1.ObjectRef{Name: "second"}, PITR: &oecorev1.InstanceBackupStoragePITR{Enabled: false}},
 			},
 			want: "first",
 		},
@@ -158,10 +158,10 @@ func TestSelectMainStorageName(t *testing.T) {
 	}
 }
 
-func pitrStorageEntry(name string) corev1alpha1.InstanceBackupStorage {
-	return corev1alpha1.InstanceBackupStorage{
-		StorageRef: commonv1alpha1.ObjectRef{Name: name},
-		PITR:       &corev1alpha1.InstanceBackupStoragePITR{Enabled: true},
+func pitrStorageEntry(name string) oecorev1.InstanceBackupStorage {
+	return oecorev1.InstanceBackupStorage{
+		StorageRef: commonv1.ObjectRef{Name: name},
+		PITR:       &oecorev1.InstanceBackupStoragePITR{Enabled: true},
 	}
 }
 
@@ -172,7 +172,7 @@ func TestBuildPSMDBPITRSpec(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		storages []corev1alpha1.InstanceBackupStorage
+		storages []oecorev1.InstanceBackupStorage
 		want     psmdbv1.PITRSpec
 		wantErr  string
 	}{
@@ -183,23 +183,23 @@ func TestBuildPSMDBPITRSpec(t *testing.T) {
 		},
 		{
 			name: "no PITR-enabled storage — PITR disabled",
-			storages: []corev1alpha1.InstanceBackupStorage{
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "plain"}},
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "disabled"}, PITR: &corev1alpha1.InstanceBackupStoragePITR{Enabled: false}},
+			storages: []oecorev1.InstanceBackupStorage{
+				{StorageRef: commonv1.ObjectRef{Name: "plain"}},
+				{StorageRef: commonv1.ObjectRef{Name: "disabled"}, PITR: &oecorev1.InstanceBackupStoragePITR{Enabled: false}},
 			},
 			want: psmdbv1.PITRSpec{},
 		},
 		{
 			name: "single PITR-enabled storage — PITR enabled",
-			storages: []corev1alpha1.InstanceBackupStorage{
-				{StorageRef: commonv1alpha1.ObjectRef{Name: "plain"}},
+			storages: []oecorev1.InstanceBackupStorage{
+				{StorageRef: commonv1.ObjectRef{Name: "plain"}},
 				pitrStorageEntry("s1"),
 			},
 			want: psmdbv1.PITRSpec{Enabled: true},
 		},
 		{
 			name: "multiple PITR-enabled storages are rejected",
-			storages: []corev1alpha1.InstanceBackupStorage{
+			storages: []oecorev1.InstanceBackupStorage{
 				pitrStorageEntry("s1"),
 				pitrStorageEntry("s2"),
 			},
@@ -207,9 +207,9 @@ func TestBuildPSMDBPITRSpec(t *testing.T) {
 		},
 		{
 			name: "PITR parameters are applied onto the cluster-global spec",
-			storages: []corev1alpha1.InstanceBackupStorage{{
-				StorageRef: commonv1alpha1.ObjectRef{Name: "s1"},
-				PITR: &corev1alpha1.InstanceBackupStoragePITR{
+			storages: []oecorev1.InstanceBackupStorage{{
+				StorageRef: commonv1.ObjectRef{Name: "s1"},
+				PITR: &oecorev1.InstanceBackupStoragePITR{
 					Enabled: true,
 					Parameters: rawParams(perconabackupmongodb.PerconaPITRParameters{
 						OplogSpanMin:     "10",
@@ -229,9 +229,9 @@ func TestBuildPSMDBPITRSpec(t *testing.T) {
 		},
 		{
 			name: "invalid PITR parameters payload is rejected",
-			storages: []corev1alpha1.InstanceBackupStorage{{
-				StorageRef: commonv1alpha1.ObjectRef{Name: "s1"},
-				PITR:       &corev1alpha1.InstanceBackupStoragePITR{Enabled: true, Parameters: &runtime.RawExtension{Raw: []byte(`{"oplogSpanMin":`)}},
+			storages: []oecorev1.InstanceBackupStorage{{
+				StorageRef: commonv1.ObjectRef{Name: "s1"},
+				PITR:       &oecorev1.InstanceBackupStoragePITR{Enabled: true, Parameters: &runtime.RawExtension{Raw: []byte(`{"oplogSpanMin":`)}},
 			}},
 			wantErr: `storage "s1"`,
 		},
@@ -263,7 +263,7 @@ func mustMarshal(t *testing.T, v any) []byte {
 func TestBuildPSMDBTasksRetention(t *testing.T) {
 	tests := []struct {
 		name      string
-		retention *corev1alpha1.BackupScheduleRetention
+		retention *oecorev1.BackupScheduleRetention
 		want      *psmdbv1.BackupTaskSpecRetention
 		wantErr   string
 	}{
@@ -272,8 +272,8 @@ func TestBuildPSMDBTasksRetention(t *testing.T) {
 		},
 		{
 			name: "count retention maps to the operator's count retention",
-			retention: &corev1alpha1.BackupScheduleRetention{
-				Type:  corev1alpha1.BackupScheduleRetentionTypeCount,
+			retention: &oecorev1.BackupScheduleRetention{
+				Type:  oecorev1.BackupScheduleRetentionTypeCount,
 				Count: new(int32(7)),
 			},
 			want: &psmdbv1.BackupTaskSpecRetention{
@@ -284,8 +284,8 @@ func TestBuildPSMDBTasksRetention(t *testing.T) {
 		},
 		{
 			name: "time retention is rejected",
-			retention: &corev1alpha1.BackupScheduleRetention{
-				Type:     corev1alpha1.BackupScheduleRetentionTypeTime,
+			retention: &oecorev1.BackupScheduleRetention{
+				Type:     oecorev1.BackupScheduleRetentionTypeTime,
 				Duration: "30d",
 			},
 			wantErr: `schedule "daily": Time retention is not supported by PSMDB, use Count`,
@@ -294,9 +294,9 @@ func TestBuildPSMDBTasksRetention(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			storages := []corev1alpha1.InstanceBackupStorage{{
-				StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
-				Schedules: []corev1alpha1.InstanceBackupSchedule{
+			storages := []oecorev1.InstanceBackupStorage{{
+				StorageRef: commonv1.ObjectRef{Name: "s3"},
+				Schedules: []oecorev1.InstanceBackupSchedule{
 					{Name: "daily", Enabled: true, Cron: "0 2 * * *", Retention: tc.retention},
 				},
 			}}
@@ -353,9 +353,9 @@ func TestBuildPSMDBTasksParameters(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			storages := []corev1alpha1.InstanceBackupStorage{{
-				StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
-				Schedules: []corev1alpha1.InstanceBackupSchedule{
+			storages := []oecorev1.InstanceBackupStorage{{
+				StorageRef: commonv1.ObjectRef{Name: "s3"},
+				Schedules: []oecorev1.InstanceBackupSchedule{
 					{Name: "daily", Enabled: true, Cron: "0 2 * * *", Parameters: tc.parameters},
 				},
 			}}
@@ -481,32 +481,32 @@ func TestBackupStorageStatuses(t *testing.T) {
 			},
 		}
 	}
-	mkBackup := func(name, instanceName, storage string, completed *metav1.Time) *backupv1alpha1.Backup {
-		return &backupv1alpha1.Backup{
+	mkBackup := func(name, instanceName, storage string, completed *metav1.Time) *backupv1.Backup {
+		return &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns"},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin: backupv1alpha1.BackupOrigin{
-					Type:        backupv1alpha1.BackupOriginTypeInstance,
-					InstanceRef: &commonv1alpha1.ObjectRef{Name: instanceName},
+			Spec: backupv1.BackupSpec{
+				Origin: backupv1.BackupOrigin{
+					Type:        backupv1.BackupOriginTypeInstance,
+					InstanceRef: &commonv1.ObjectRef{Name: instanceName},
 				},
-				StorageRef: commonv1alpha1.ObjectRef{Name: storage},
+				StorageRef: commonv1.ObjectRef{Name: storage},
 			},
-			Status: backupv1alpha1.BackupStatus{
-				State:       backupv1alpha1.BackupStateSucceeded,
+			Status: backupv1.BackupStatus{
+				State:       backupv1.BackupStateSucceeded,
 				CompletedAt: completed,
 			},
 		}
 	}
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"},
-		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: commonv1alpha1.ObjectRef{Name: "percona-server-mongodb"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+		Spec: oecorev1.InstanceSpec{
+			ProviderRef: commonv1.ObjectRef{Name: "percona-server-mongodb"},
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
-				ClassRef: commonv1alpha1.ObjectRef{Name: "pbm"},
-				Storages: []corev1alpha1.InstanceBackupStorage{
+				ClassRef: commonv1.ObjectRef{Name: "pbm"},
+				Storages: []oecorev1.InstanceBackupStorage{
 					pitrStorageEntry("s1"),
-					{StorageRef: commonv1alpha1.ObjectRef{Name: "s2"}},
+					{StorageRef: commonv1.ObjectRef{Name: "s2"}},
 				},
 			},
 		},
@@ -515,14 +515,14 @@ func TestBackupStorageStatuses(t *testing.T) {
 	tests := []struct {
 		name    string
 		objects []client.Object
-		want    []corev1alpha1.InstanceBackupStorageStatus
+		want    []oecorev1.InstanceBackupStorageStatus
 	}{
 		{
 			name:    "no operator backups — PITR-enabled storage reports Unavailable",
 			objects: nil,
-			want: []corev1alpha1.InstanceBackupStorageStatus{
-				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
-					State:  corev1alpha1.PITRStateUnavailable,
+			want: []oecorev1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &oecorev1.InstanceBackupStoragePITRStatus{
+					State:  oecorev1.PITRStateUnavailable,
 					Reason: pitrReasonNoBackups,
 				}},
 				{Name: "s2"},
@@ -538,11 +538,11 @@ func TestBackupStorageStatuses(t *testing.T) {
 				mkOpBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z"), mkTime("2026-07-03T10:00:00Z")),
 				mkBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z")),
 			},
-			want: []corev1alpha1.InstanceBackupStorageStatus{
-				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+			want: []oecorev1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &oecorev1.InstanceBackupStoragePITRStatus{
 					EarliestRestorableTime: mkTime("2026-07-01T09:00:00Z"),
 					LatestRestorableTime:   mkTime("2026-07-02T10:00:00Z"),
-					State:                  corev1alpha1.PITRStateAvailable,
+					State:                  oecorev1.PITRStateAvailable,
 					Reason:                 pitrReasonWindowAvailable,
 				}},
 				// s2 has backups but PITR is not enabled on it: no PITR block.
@@ -557,9 +557,9 @@ func TestBackupStorageStatuses(t *testing.T) {
 				mkOpBackup("b2", "db", "s1", mkTime("2026-07-06T09:00:00Z"), nil),
 				mkBackup("b2", "db", "s1", mkTime("2026-07-06T09:00:00Z")),
 			},
-			want: []corev1alpha1.InstanceBackupStorageStatus{
-				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
-					State:  corev1alpha1.PITRStateUnavailable,
+			want: []oecorev1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &oecorev1.InstanceBackupStoragePITRStatus{
+					State:  oecorev1.PITRStateUnavailable,
 					Reason: pitrReasonNoBackups,
 				}},
 				{Name: "s2"},
@@ -571,9 +571,9 @@ func TestBackupStorageStatuses(t *testing.T) {
 				// A v1 operator backup of the adopted cluster must not open the window.
 				mkOpBackup("v1", "db", "s1", mkTime("2026-07-01T09:00:00Z"), mkTime("2026-07-01T10:00:00Z")),
 			},
-			want: []corev1alpha1.InstanceBackupStorageStatus{
-				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
-					State:  corev1alpha1.PITRStateUnavailable,
+			want: []oecorev1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &oecorev1.InstanceBackupStoragePITRStatus{
+					State:  oecorev1.PITRStateUnavailable,
 					Reason: pitrReasonNoBackups,
 				}},
 				{Name: "s2"},
@@ -590,11 +590,11 @@ func TestBackupStorageStatuses(t *testing.T) {
 				mkOpBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z"), mkTime("2026-07-03T10:00:00Z")),
 				mkBackup("b3", "db", "s2", mkTime("2026-07-03T09:00:00Z")),
 			},
-			want: []corev1alpha1.InstanceBackupStorageStatus{
-				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+			want: []oecorev1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &oecorev1.InstanceBackupStoragePITRStatus{
 					EarliestRestorableTime: mkTime("2026-07-01T09:00:00Z"),
 					LatestRestorableTime:   mkTime("2026-07-02T10:00:00Z"),
-					State:                  corev1alpha1.PITRStateAvailable,
+					State:                  oecorev1.PITRStateAvailable,
 					Reason:                 pitrReasonWindowAvailable,
 				}},
 				// s2 has backups but PITR is not enabled on it: no PITR block.
@@ -606,20 +606,20 @@ func TestBackupStorageStatuses(t *testing.T) {
 			objects: []client.Object{
 				mkOpBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z"), mkTime("2026-07-01T10:00:00Z")),
 				mkBackup("b1", "db", "s1", mkTime("2026-07-01T09:00:00Z")),
-				&backupv1alpha1.Restore{
+				&backupv1.Restore{
 					ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "ns"},
-					Spec:       backupv1alpha1.RestoreSpec{InstanceRef: commonv1alpha1.ObjectRef{Name: "db"}},
-					Status: backupv1alpha1.RestoreStatus{
-						State:       backupv1alpha1.RestoreStateSucceeded,
+					Spec:       backupv1.RestoreSpec{InstanceRef: commonv1.ObjectRef{Name: "db"}},
+					Status: backupv1.RestoreStatus{
+						State:       backupv1.RestoreStateSucceeded,
 						CompletedAt: mkTime("2026-07-01T10:01:00Z"),
 					},
 				},
 			},
-			want: []corev1alpha1.InstanceBackupStorageStatus{
-				{Name: "s1", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+			want: []oecorev1.InstanceBackupStorageStatus{
+				{Name: "s1", PITR: &oecorev1.InstanceBackupStoragePITRStatus{
 					EarliestRestorableTime: mkTime("2026-07-01T09:00:00Z"),
 					LatestRestorableTime:   mkTime("2026-07-01T10:00:00Z"),
-					State:                  corev1alpha1.PITRStateAvailable,
+					State:                  oecorev1.PITRStateAvailable,
 					Reason:                 pitrReasonBackupRequired,
 				}},
 				{Name: "s2"},
@@ -630,14 +630,14 @@ func TestBackupStorageStatuses(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
-			require.NoError(t, corev1alpha1.AddToScheme(scheme))
-			require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+			require.NoError(t, oecorev1.AddToScheme(scheme))
+			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 			fakeClient := fake.NewClientBuilder().
 				WithScheme(scheme).
-				WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, backupInstanceIndex).
-				WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
-					return []string{obj.(*backupv1alpha1.Restore).Spec.InstanceRef.Name}
+				WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, backupInstanceIndex).
+				WithIndex(&backupv1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
+					return []string{obj.(*backupv1.Restore).Spec.InstanceRef.Name}
 				}).
 				WithObjects(append([]client.Object{instance}, tc.objects...)...).
 				Build()
@@ -664,7 +664,7 @@ func TestBackupStorageStatuses(t *testing.T) {
 }
 
 func backupInstanceIndex(obj client.Object) []string {
-	b := obj.(*backupv1alpha1.Backup)
+	b := obj.(*backupv1.Backup)
 	if b.Spec.Origin.InstanceRef == nil || b.Spec.Origin.InstanceRef.Name == "" {
 		return nil
 	}
@@ -704,30 +704,30 @@ func TestSyncBackupWaitsForClusterRollout(t *testing.T) {
 		name          string
 		cluster       *psmdbv1.PerconaServerMongoDB
 		existing      []client.Object
-		wantState     backupv1alpha1.BackupState
+		wantState     backupv1.BackupState
 		wantRequested bool
 	}{
 		{
 			name:      "backups just enabled: operator has not observed the change",
 			cluster:   psmdbCluster(3, 2, psmdbv1.AppStateReady),
-			wantState: backupv1alpha1.BackupStatePending,
+			wantState: backupv1.BackupStatePending,
 		},
 		{
 			name:      "backup agent rollout pending (SmartUpdate)",
 			cluster:   psmdbCluster(3, 3, psmdbv1.AppStateInit),
-			wantState: backupv1alpha1.BackupStatePending,
+			wantState: backupv1.BackupStatePending,
 		},
 		{
 			name:          "rolled out and ready",
 			cluster:       psmdbCluster(3, 3, psmdbv1.AppStateReady),
-			wantState:     backupv1alpha1.BackupStatePending,
+			wantState:     backupv1.BackupStatePending,
 			wantRequested: true,
 		},
 		{
 			name:          "already requested backup keeps reporting while the cluster is busy",
 			cluster:       psmdbCluster(4, 4, psmdbv1.AppStateInit),
 			existing:      []client.Object{runningOperatorBackup},
-			wantState:     backupv1alpha1.BackupStateRunning,
+			wantState:     backupv1.BackupStateRunning,
 			wantRequested: true,
 		},
 	}
@@ -735,14 +735,14 @@ func TestSyncBackupWaitsForClusterRollout(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
-			require.NoError(t, corev1alpha1.AddToScheme(scheme))
-			require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+			require.NoError(t, oecorev1.AddToScheme(scheme))
+			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-			instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
-			backup := &backupv1alpha1.Backup{
+			instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
+			backup := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: ns},
-				Spec:       backupv1alpha1.BackupSpec{StorageRef: commonv1alpha1.ObjectRef{Name: storage}},
+				Spec:       backupv1.BackupSpec{StorageRef: commonv1.ObjectRef{Name: storage}},
 			}
 			objects := append([]client.Object{instance, backup, tc.cluster}, tc.existing...)
 			fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
@@ -796,53 +796,53 @@ func TestSyncBackupParameterValidation(t *testing.T) {
 		name          string
 		parameters    *runtime.RawExtension
 		classRef      string
-		wantState     backupv1alpha1.BackupState
+		wantState     backupv1.BackupState
 		wantMsg       string
 		wantRequested bool
 		wantType      defs.BackupType
 	}{
 		{
 			name:          "no parameters: operator defaults apply",
-			wantState:     backupv1alpha1.BackupStatePending,
+			wantState:     backupv1.BackupStatePending,
 			wantRequested: true,
 		},
 		{
 			name:          "type physical is applied onto the operator backup",
 			parameters:    rawParams(`{"type":"physical"}`),
-			wantState:     backupv1alpha1.BackupStatePending,
+			wantState:     backupv1.BackupStatePending,
 			wantRequested: true,
 			wantType:      defs.BackupType("physical"),
 		},
 		{
 			name:          "type external is accepted by the class schema",
 			parameters:    rawParams(`{"type":"external"}`),
-			wantState:     backupv1alpha1.BackupStatePending,
+			wantState:     backupv1.BackupStatePending,
 			wantRequested: true,
 			wantType:      defs.BackupType("external"),
 		},
 		{
 			name:       "an unsupported type is rejected instead of silently defaulting",
 			parameters: rawParams(`{"type":"foo"}`),
-			wantState:  backupv1alpha1.BackupStateFailed,
+			wantState:  backupv1.BackupStateFailed,
 			wantMsg:    `Invalid parameters for BackupClass "percona-backup-mongodb"`,
 		},
 		{
 			name:       "a compressionLevel out of the class's declared range is rejected",
 			parameters: rawParams(`{"compressionLevel":99}`),
-			wantState:  backupv1alpha1.BackupStateFailed,
+			wantState:  backupv1.BackupStateFailed,
 			wantMsg:    `Invalid parameters for BackupClass "percona-backup-mongodb"`,
 		},
 		{
 			name:       "an unknown parameter is rejected",
 			parameters: rawParams(`{"unknownField":true}`),
-			wantState:  backupv1alpha1.BackupStateFailed,
+			wantState:  backupv1.BackupStateFailed,
 			wantMsg:    `Invalid parameters for BackupClass "percona-backup-mongodb"`,
 		},
 		{
 			name:       "a BackupClass that does not exist yet reports pending",
 			parameters: rawParams(`{"type":"physical"}`),
 			classRef:   "does-not-exist",
-			wantState:  backupv1alpha1.BackupStatePending,
+			wantState:  backupv1.BackupStatePending,
 			wantMsg:    `Waiting for BackupClass "does-not-exist"`,
 		},
 	}
@@ -850,20 +850,20 @@ func TestSyncBackupParameterValidation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
-			require.NoError(t, corev1alpha1.AddToScheme(scheme))
-			require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+			require.NoError(t, oecorev1.AddToScheme(scheme))
+			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
 			classRef := tc.classRef
 			if classRef == "" {
 				classRef = backupClassName
 			}
-			instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
-			backup := &backupv1alpha1.Backup{
+			instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
+			backup := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: ns},
-				Spec: backupv1alpha1.BackupSpec{
-					StorageRef: commonv1alpha1.ObjectRef{Name: storage},
-					ClassRef:   commonv1alpha1.ObjectRef{Name: classRef},
+				Spec: backupv1.BackupSpec{
+					StorageRef: commonv1.ObjectRef{Name: storage},
+					ClassRef:   commonv1.ObjectRef{Name: classRef},
 					Parameters: tc.parameters,
 				},
 			}
@@ -908,16 +908,16 @@ func TestSyncBackupSucceedsOnReadyRegardlessOfRequestedType(t *testing.T) {
 	const ns, cluster, storage = "db", "my-mongo", "s3"
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
-	backup := &backupv1alpha1.Backup{
+	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: ns},
-		Spec: backupv1alpha1.BackupSpec{
-			StorageRef: commonv1alpha1.ObjectRef{Name: storage},
-			ClassRef:   commonv1alpha1.ObjectRef{Name: backupClassName},
+		Spec: backupv1.BackupSpec{
+			StorageRef: commonv1.ObjectRef{Name: storage},
+			ClassRef:   commonv1.ObjectRef{Name: backupClassName},
 			Parameters: &runtime.RawExtension{Raw: []byte(`{"type":"physical"}`)},
 		},
 	}
@@ -943,7 +943,7 @@ func TestSyncBackupSucceedsOnReadyRegardlessOfRequestedType(t *testing.T) {
 
 	got, err := (&PSMDBProvider{}).SyncBackup(c, backup)
 	require.NoError(t, err)
-	assert.Equal(t, backupv1alpha1.BackupStateSucceeded, got.State)
+	assert.Equal(t, backupv1.BackupStateSucceeded, got.State)
 	assertTimeEqual(t, completedAt, got.CompletedAt)
 }
 
@@ -954,21 +954,21 @@ func TestSyncBackupDoesNotRecreatePrunedScheduledBackup(t *testing.T) {
 	const ns, cluster, storage = "db", "my-mongo", "s3"
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
+	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
 	completedAt := &metav1.Time{Time: time.Date(2026, 11, 24, 4, 42, 0, 0, time.UTC)}
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "cron-rs3-20261124044000-tnn2r", Namespace: ns},
-		Spec: backupv1alpha1.BackupSpec{
-			StorageRef:   commonv1alpha1.ObjectRef{Name: storage},
+		Spec: backupv1.BackupSpec{
+			StorageRef:   commonv1.ObjectRef{Name: storage},
 			ScheduleName: "every2",
 		},
-		Status: backupv1alpha1.BackupStatus{
-			State: backupv1alpha1.BackupStateSucceeded,
-			OperatorBackupRef: &commonv1alpha1.TypedObjectRef{
+		Status: backupv1.BackupStatus{
+			State: backupv1.BackupStateSucceeded,
+			OperatorBackupRef: &commonv1.TypedObjectRef{
 				Group: psmdbv1.SchemeGroupVersion.Group,
 				Kind:  "PerconaServerMongoDBBackup",
 				Name:  "cron-rs3-20261124044000-tnn2r",
@@ -983,7 +983,7 @@ func TestSyncBackupDoesNotRecreatePrunedScheduledBackup(t *testing.T) {
 
 	got, err := (&PSMDBProvider{}).SyncBackup(c, backup)
 	require.NoError(t, err)
-	assert.Equal(t, backupv1alpha1.BackupStateSucceeded, got.State)
+	assert.Equal(t, backupv1.BackupStateSucceeded, got.State)
 	assert.Equal(t, completedAt, got.CompletedAt)
 
 	// The operator backup must not have been recreated.
@@ -991,7 +991,7 @@ func TestSyncBackupDoesNotRecreatePrunedScheduledBackup(t *testing.T) {
 	assert.True(t, apierrors.IsNotFound(err), "operator backup must not be recreated, got %v", err)
 
 	// The orphaned Backup CR must be removed.
-	err = fakeClient.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: backup.Name}, &backupv1alpha1.Backup{})
+	err = fakeClient.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: backup.Name}, &backupv1.Backup{})
 	assert.True(t, apierrors.IsNotFound(err), "pruned Backup CR must be deleted, got %v", err)
 }
 
@@ -1002,23 +1002,23 @@ const (
 	gcsParameters          = `{"region":"auto","endpointURL":"https://storage.googleapis.com","implementation":"gcs"}`
 )
 
-func testBackupStorage(name, parameters string, tls *commonv1alpha1.TLSConfig) *backupv1alpha1.BackupStorage {
-	return &backupv1alpha1.BackupStorage{
+func testBackupStorage(name, parameters string, tls *commonv1.TLSConfig) *backupv1.BackupStorage {
+	return &backupv1.BackupStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", Generation: 1},
-		Spec: backupv1alpha1.BackupStorageSpec{
-			BackupStorageClassRef: commonv1alpha1.ObjectRef{Name: s3.ClassName},
-			Location:              backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "backups", Prefix: "team"}},
+		Spec: backupv1.BackupStorageSpec{
+			BackupStorageClassRef: commonv1.ObjectRef{Name: s3.ClassName},
+			Location:              backupv1.BackupStorageLocation{ObjectStore: &backupv1.ObjectStoreLocation{Bucket: "backups", Prefix: "team"}},
 			Parameters:            &runtime.RawExtension{Raw: []byte(parameters)},
-			Authentication: commonv1alpha1.Authentication{
+			Authentication: commonv1.Authentication{
 				Mode:                 s3.AuthModeAccessKey,
-				CredentialsSecretRef: &commonv1alpha1.SecretRef{Name: testStorageCredentials},
+				CredentialsSecretRef: &commonv1.SecretRef{Name: testStorageCredentials},
 			},
 			TLS: tls,
 		},
-		Status: backupv1alpha1.BackupStorageStatus{Conditions: []metav1.Condition{{
-			Type:               backupv1alpha1.BackupStorageConditionAccepted,
+		Status: backupv1.BackupStorageStatus{Conditions: []metav1.Condition{{
+			Type:               backupv1.BackupStorageConditionAccepted,
 			Status:             metav1.ConditionTrue,
-			Reason:             backupv1alpha1.ReasonAccepted,
+			Reason:             backupv1.ReasonAccepted,
 			ObservedGeneration: 1,
 		}}},
 	}
@@ -1040,28 +1040,28 @@ func testStorageSecrets() []client.Object {
 	}
 }
 
-func testBackupInstance(storages ...corev1alpha1.InstanceBackupStorage) *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func testBackupInstance(storages ...oecorev1.InstanceBackupStorage) *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns", UID: "uid-1"},
-		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: commonv1alpha1.ObjectRef{Name: "percona-server-mongodb"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+		Spec: oecorev1.InstanceSpec{
+			ProviderRef: commonv1.ObjectRef{Name: "percona-server-mongodb"},
+			Backup: &oecorev1.InstanceBackupSpec{
 				Enabled:  true,
-				ClassRef: commonv1alpha1.ObjectRef{Name: "percona-backup-mongodb"},
+				ClassRef: commonv1.ObjectRef{Name: "percona-backup-mongodb"},
 				Storages: storages,
 			},
 		},
 	}
 }
 
-func backupTestContext(t *testing.T, instance *corev1alpha1.Instance, objs ...client.Object) *controller.Context {
+func backupTestContext(t *testing.T, instance *oecorev1.Instance, objs ...client.Object) *controller.Context {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
-	provider := &corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"}}
+	provider := &oecorev1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"}}
 	cl := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(append([]client.Object{instance, provider}, objs...)...).
@@ -1071,14 +1071,14 @@ func backupTestContext(t *testing.T, instance *corev1alpha1.Instance, objs ...cl
 
 func TestPSMDBStorage(t *testing.T) {
 	const prefix = "team/backups/ns/db/uid-1/s3"
-	ca := &commonv1alpha1.TLSConfig{CA: &commonv1alpha1.CABundleSource{
-		SecretKeyRef: &commonv1alpha1.SecretKeyRef{Name: "storage-ca", Key: "ca.crt"},
+	ca := &commonv1.TLSConfig{CA: &commonv1.CABundleSource{
+		SecretKeyRef: &commonv1.SecretKeyRef{Name: "storage-ca", Key: "ca.crt"},
 	}}
-	insecure := &commonv1alpha1.TLSConfig{InsecureSkipVerify: true}
+	insecure := &commonv1.TLSConfig{InsecureSkipVerify: true}
 
 	tests := map[string]struct {
 		parameters string
-		tls        *commonv1alpha1.TLSConfig
+		tls        *commonv1.TLSConfig
 		want       psmdbv1.BackupStorageSpec
 		wantErr    error
 	}{
@@ -1187,15 +1187,15 @@ func TestPSMDBStorage(t *testing.T) {
 }
 
 func TestBuildBackupSpecStorages(t *testing.T) {
-	storage := corev1alpha1.InstanceBackupStorage{
-		StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
-		PITR:       &corev1alpha1.InstanceBackupStoragePITR{Enabled: true},
-		Schedules:  []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 2 * * *"}},
+	storage := oecorev1.InstanceBackupStorage{
+		StorageRef: commonv1.ObjectRef{Name: "s3"},
+		PITR:       &oecorev1.InstanceBackupStoragePITR{Enabled: true},
+		Schedules:  []oecorev1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 2 * * *"}},
 	}
 	notAccepted := func() client.Object {
 		bs := testBackupStorage("s3", awsParameters, nil)
 		bs.Status.Conditions[0].Status = metav1.ConditionFalse
-		bs.Status.Conditions[0].Reason = backupv1alpha1.ReasonCredentialsNotFound
+		bs.Status.Conditions[0].Reason = backupv1.ReasonCredentialsNotFound
 		return bs
 	}
 	held := psmdbv1.BackupStorageSpec{
@@ -1236,21 +1236,21 @@ func TestBuildBackupSpecStorages(t *testing.T) {
 		"a storage that is not accepted keeps what the engine has": {
 			objects:    []client.Object{notAccepted(), live()},
 			want:       map[string]psmdbv1.BackupStorageSpec{"s3": heldMain},
-			wantReason: corev1alpha1.ReasonBackupStorageNotAccepted,
+			wantReason: oecorev1.ReasonBackupStorageNotAccepted,
 		},
 		"a storage the engine cannot use keeps what the engine has": {
 			objects:    []client.Object{testBackupStorage("s3", gcsParameters, nil), live()},
 			want:       map[string]psmdbv1.BackupStorageSpec{"s3": heldMain},
-			wantReason: corev1alpha1.ReasonImplementationUnsupported,
+			wantReason: oecorev1.ReasonImplementationUnsupported,
 		},
 		"a storage that is not accepted is not added": {
 			objects:    []client.Object{notAccepted()},
 			want:       map[string]psmdbv1.BackupStorageSpec{},
-			wantReason: corev1alpha1.ReasonBackupStorageNotAccepted,
+			wantReason: oecorev1.ReasonBackupStorageNotAccepted,
 		},
 		"a missing storage is not added": {
 			want:       map[string]psmdbv1.BackupStorageSpec{},
-			wantReason: corev1alpha1.ReasonBackupStorageNotFound,
+			wantReason: oecorev1.ReasonBackupStorageNotFound,
 		},
 	}
 
@@ -1326,7 +1326,7 @@ func TestBuildBackupSpecNumParallelCollections(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			instance := testBackupInstance()
-			instance.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+			instance.Spec.Components = map[string]oecorev1.ComponentSpec{
 				common.ComponentBackupAgent: {Parameters: tc.parameters},
 			}
 			c := backupTestContext(t, instance)
@@ -1364,7 +1364,7 @@ func TestBuildBackupSpecNumParallelCollections(t *testing.T) {
 // actually validates against it instead of accepting any value PBM might
 // reject at runtime.
 func TestBuildBackupSpecValidatesBackupAgentParametersSchema(t *testing.T) {
-	schema := &commonv1alpha1.ParametersSchema{
+	schema := &commonv1.ParametersSchema{
 		OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
 			Type: "object",
 			Properties: map[string]apiextensionsv1.JSONSchemaProps{
@@ -1399,18 +1399,18 @@ func TestBuildBackupSpecValidatesBackupAgentParametersSchema(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
 			require.NoError(t, corev1.AddToScheme(scheme))
-			require.NoError(t, corev1alpha1.AddToScheme(scheme))
-			require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+			require.NoError(t, oecorev1.AddToScheme(scheme))
+			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
 			instance := testBackupInstance()
-			instance.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+			instance.Spec.Components = map[string]oecorev1.ComponentSpec{
 				common.ComponentBackupAgent: {Parameters: tc.parameters},
 			}
-			provider := &corev1alpha1.Provider{
+			provider := &oecorev1.Provider{
 				ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"},
-				Spec: corev1alpha1.ProviderSpec{
-					Components: map[string]corev1alpha1.Component{
+				Spec: oecorev1.ProviderSpec{
+					Components: map[string]oecorev1.Component{
 						common.ComponentBackupAgent: {Type: "backup", ParametersSchema: schema},
 					},
 				},
@@ -1439,7 +1439,7 @@ func TestBuildBackupSpecAdvancedBackupAgentOptions(t *testing.T) {
 	}
 
 	instance := testBackupInstance()
-	instance.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+	instance.Spec.Components = map[string]oecorev1.ComponentSpec{
 		common.ComponentBackupAgent: {Parameters: rawParams(components.BackupParameters{
 			BackupOplogSpanMin:         pointer.ToFloat64(15),
 			Priority:                   map[string]float64{"*": 1, "rs0/host:27017": 2.5},
@@ -1471,16 +1471,16 @@ func TestBuildExternalBackupSource(t *testing.T) {
 		prefix      = "team/backups/ns/src/uid-0/s3"
 		destination = "s3://backups/" + prefix + "/2026-09-01T05:55:39Z"
 	)
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "imported", Namespace: "ns"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type: backupv1alpha1.BackupOriginTypeExternal,
-				External: &backupv1alpha1.BackupOriginExternal{
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type: backupv1.BackupOriginTypeExternal,
+				External: &backupv1.BackupOriginExternal{
 					Path: "backups/ns/src/uid-0/s3/2026-09-01T05:55:39Z",
 				},
 			},
-			StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+			StorageRef: commonv1.ObjectRef{Name: "s3"},
 		},
 	}
 
@@ -1488,7 +1488,7 @@ func TestBuildExternalBackupSource(t *testing.T) {
 		parameters string
 		secrets    []client.Object
 		want       *psmdbv1.PerconaServerMongoDBBackupStatus
-		wantState  backupv1alpha1.RestoreState
+		wantState  backupv1.RestoreState
 	}{
 		"amazon s3 reads under the storage's location": {
 			parameters: awsParameters,
@@ -1524,12 +1524,12 @@ func TestBuildExternalBackupSource(t *testing.T) {
 		},
 		"missing credentials wait": {
 			parameters: awsParameters,
-			wantState:  backupv1alpha1.RestoreStatePending,
+			wantState:  backupv1.RestoreStatePending,
 		},
 		"a storage the engine cannot use fails": {
 			parameters: gcsParameters,
 			secrets:    testStorageSecrets(),
-			wantState:  backupv1alpha1.RestoreStateFailed,
+			wantState:  backupv1.RestoreStateFailed,
 		},
 	}
 
@@ -1548,23 +1548,23 @@ func TestBuildExternalBackupSource(t *testing.T) {
 
 func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
 	const failedUID = "failed-uid"
-	source := &backupv1alpha1.Backup{
+	source := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "src", Namespace: "ns"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
-				InstanceRef: &commonv1alpha1.ObjectRef{Name: "db"},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
+				InstanceRef: &commonv1.ObjectRef{Name: "db"},
 			},
 		},
 	}
-	newRestore := func() *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	newRestore := func() *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
-			Spec: backupv1alpha1.RestoreSpec{
-				InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
-				DataSource: backupv1alpha1.DataSource{
-					Type:   backupv1alpha1.DataSourceTypeBackup,
-					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "src"}},
+			Spec: backupv1.RestoreSpec{
+				InstanceRef: commonv1.ObjectRef{Name: "db"},
+				DataSource: backupv1.DataSource{
+					Type:   backupv1.DataSourceTypeBackup,
+					Backup: &backupv1.DataSourceBackup{BackupRef: commonv1.ObjectRef{Name: "src"}},
 				},
 			},
 		}
@@ -1586,13 +1586,13 @@ func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
 
 		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Equal(t, backupv1.RestoreStatePending, exec.State)
 		assert.Equal(t, failedUID, restore.Annotations[psmdbRestoreMetaRetryAnnotation])
 		assert.True(t, apierrors.IsNotFound(c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)))
 
 		exec, err = (&PSMDBProvider{}).SyncRestore(c, restore)
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Equal(t, backupv1.RestoreStatePending, exec.State)
 		got := &psmdbv1.PerconaServerMongoDBRestore{}
 		require.NoError(t, c.Get(got, restore.Name))
 		assert.Equal(t, "src", got.Spec.BackupName)
@@ -1606,7 +1606,7 @@ func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
 
 		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Equal(t, backupv1.RestoreStatePending, exec.State)
 		assert.True(t, apierrors.IsNotFound(c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)))
 	})
 
@@ -1618,7 +1618,7 @@ func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
 
 		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, exec.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, exec.State)
 		assert.Contains(t, exec.Message, "get backup meta: not found")
 		require.NoError(t, c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name))
 	})
@@ -1629,7 +1629,7 @@ func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
 
 		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, exec.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, exec.State)
 		assert.Equal(t, "cluster is not ready", exec.Message)
 		assert.Empty(t, restore.Annotations)
 		require.NoError(t, c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name))
@@ -1638,26 +1638,26 @@ func TestSyncRestoreRecreatesAfterMissedResync(t *testing.T) {
 
 func TestSyncRestoreResyncsExternalBackup(t *testing.T) {
 	const prefix = "team/backups/ns/src/uid-0/s3"
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "imported", Namespace: "ns"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type: backupv1alpha1.BackupOriginTypeExternal,
-				External: &backupv1alpha1.BackupOriginExternal{
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type: backupv1.BackupOriginTypeExternal,
+				External: &backupv1.BackupOriginExternal{
 					Path: "backups/ns/src/uid-0/s3/2026-09-01T05:55:39Z",
 				},
 			},
-			StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+			StorageRef: commonv1.ObjectRef{Name: "s3"},
 		},
 	}
-	newRestore := func() *backupv1alpha1.Restore {
-		return &backupv1alpha1.Restore{
+	newRestore := func() *backupv1.Restore {
+		return &backupv1.Restore{
 			ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
-			Spec: backupv1alpha1.RestoreSpec{
-				InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
-				DataSource: backupv1alpha1.DataSource{
-					Type:   backupv1alpha1.DataSourceTypeBackup,
-					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "imported"}},
+			Spec: backupv1.RestoreSpec{
+				InstanceRef: commonv1.ObjectRef{Name: "db"},
+				DataSource: backupv1.DataSource{
+					Type:   backupv1.DataSourceTypeBackup,
+					Backup: &backupv1.DataSourceBackup{BackupRef: commonv1.ObjectRef{Name: "imported"}},
 				},
 			},
 		}
@@ -1682,7 +1682,7 @@ func TestSyncRestoreResyncsExternalBackup(t *testing.T) {
 
 		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Equal(t, backupv1.RestoreStatePending, exec.State)
 		assert.Contains(t, exec.Message, "resync")
 		assert.True(t, strings.HasPrefix(restore.Annotations[externalBackupResyncAnnotation], externalResyncPendingPrefix))
 		assert.True(t, apierrors.IsNotFound(c.Get(&psmdbv1.PerconaServerMongoDBRestore{}, restore.Name)))
@@ -1701,7 +1701,7 @@ func TestSyncRestoreResyncsExternalBackup(t *testing.T) {
 
 		exec, err := (&PSMDBProvider{}).SyncRestore(c, restore)
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, exec.State)
+		assert.Equal(t, backupv1.RestoreStatePending, exec.State)
 		assert.Equal(t, externalResyncDone, restore.Annotations[externalBackupResyncAnnotation])
 
 		got := &psmdbv1.PerconaServerMongoDBRestore{}
@@ -1715,24 +1715,24 @@ func TestSyncRestoreResyncsExternalBackup(t *testing.T) {
 
 func TestBuildBackupSpecKeepsExternalBackupPrefix(t *testing.T) {
 	const prefix = "team/backups/ns/src/uid-0/s3"
-	storage := corev1alpha1.InstanceBackupStorage{StorageRef: commonv1alpha1.ObjectRef{Name: "s3"}}
-	backup := &backupv1alpha1.Backup{
+	storage := oecorev1.InstanceBackupStorage{StorageRef: commonv1.ObjectRef{Name: "s3"}}
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "imported", Namespace: "ns"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:     backupv1alpha1.BackupOriginTypeExternal,
-				External: &backupv1alpha1.BackupOriginExternal{Path: "backups/ns/src/uid-0/s3/2026-09-01T05:55:39Z"},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:     backupv1.BackupOriginTypeExternal,
+				External: &backupv1.BackupOriginExternal{Path: "backups/ns/src/uid-0/s3/2026-09-01T05:55:39Z"},
 			},
-			StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+			StorageRef: commonv1.ObjectRef{Name: "s3"},
 		},
 	}
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
-		Spec: backupv1alpha1.RestoreSpec{
-			InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "imported"}},
+		Spec: backupv1.RestoreSpec{
+			InstanceRef: commonv1.ObjectRef{Name: "db"},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: commonv1.ObjectRef{Name: "imported"}},
 			},
 		},
 	}
@@ -1752,30 +1752,30 @@ func TestBuildBackupSpecKeepsExternalBackupPrefix(t *testing.T) {
 // source may be usable, and running it would roll back newer data.
 func TestSyncRestoreDoesNotRunFinishedRestore(t *testing.T) {
 	for _, tc := range []struct {
-		state   backupv1alpha1.RestoreState
+		state   backupv1.RestoreState
 		created bool
 	}{
 		{state: "", created: true},
-		{state: backupv1alpha1.RestoreStatePending, created: true},
-		{state: backupv1alpha1.RestoreStateFailed},
-		{state: backupv1alpha1.RestoreStateSucceeded},
+		{state: backupv1.RestoreStatePending, created: true},
+		{state: backupv1.RestoreStateFailed},
+		{state: backupv1.RestoreStateSucceeded},
 	} {
 		t.Run("state "+string(tc.state), func(t *testing.T) {
-			source := &backupv1alpha1.Backup{
+			source := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "ns"},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &commonv1alpha1.ObjectRef{Name: "db"}},
-					StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+				Spec: backupv1.BackupSpec{
+					Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &commonv1.ObjectRef{Name: "db"}},
+					StorageRef: commonv1.ObjectRef{Name: "s3"},
 				},
-				Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+				Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded},
 			}
-			restore := &backupv1alpha1.Restore{
+			restore := &backupv1.Restore{
 				ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "ns"},
-				Spec: backupv1alpha1.RestoreSpec{
-					InstanceRef: commonv1alpha1.ObjectRef{Name: "db"},
-					DataSource: backupv1alpha1.DataSource{
-						Type:   backupv1alpha1.DataSourceTypeBackup,
-						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "b1"}},
+				Spec: backupv1.RestoreSpec{
+					InstanceRef: commonv1.ObjectRef{Name: "db"},
+					DataSource: backupv1.DataSource{
+						Type:   backupv1.DataSourceTypeBackup,
+						Backup: &backupv1.DataSourceBackup{BackupRef: commonv1.ObjectRef{Name: "b1"}},
 					},
 				},
 			}

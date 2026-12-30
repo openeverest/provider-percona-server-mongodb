@@ -10,7 +10,7 @@ metadata:
 (base64_decode(data.MONGODB_CLUSTER_ADMIN_USER)): clusterAdmin
 (base64_decode(data.MONGODB_USER_ADMIN_USER)): userAdmin
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-psmdb-user-secret

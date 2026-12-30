@@ -26,22 +26,22 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
 )
 
-func corootClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func corootClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "coroot"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			AuthModes: []commonv1alpha1.AuthMode{{Name: commonv1alpha1.AuthModeAnonymous}},
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires:    monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}},
-				PodMetadata: &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: []string{"coroot.com/"}},
+		Spec: monitoringv1.MonitoringClassSpec{
+			AuthModes: []commonv1.AuthMode{{Name: commonv1.AuthModeAnonymous}},
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires:    monitoringv1.SourceRequirements{Connection: &monitoringv1.ConnectionRequirement{}},
+				PodMetadata: &monitoringv1.PodMetadataPolicy{AnnotationPrefixes: []string{"coroot.com/"}},
 			},
 		},
 	}
@@ -71,9 +71,9 @@ func TestMonitoringSourcesConnections(t *testing.T) {
 	t.Parallel()
 
 	p := &PSMDBProvider{}
-	ca := &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{Name: bindingTestInstance + "-ssl", Key: "ca.crt"}}
-	engine := func(tls *corev1alpha1.ConnectionTLS) corev1alpha1.ConnectionEndpoint {
-		return corev1alpha1.ConnectionEndpoint{
+	ca := &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{Name: bindingTestInstance + "-ssl", Key: "ca.crt"}}
+	engine := func(tls *oecorev1.ConnectionTLS) oecorev1.ConnectionEndpoint {
+		return oecorev1.ConnectionEndpoint{
 			Component: common.ComponentEngine,
 			Kind:      "mongodb",
 			PodSelector: map[string]string{
@@ -83,29 +83,29 @@ func TestMonitoringSourcesConnections(t *testing.T) {
 			Container: "mongod",
 			Port:      intstr.FromInt32(27017),
 			TLS:       tls,
-			Auth:      &corev1alpha1.MetricsEndpointAuth{CredentialProfile: corev1alpha1.CredentialProfileMonitor},
+			Auth:      &oecorev1.MetricsEndpointAuth{CredentialProfile: oecorev1.CredentialProfileMonitor},
 		}
 	}
 
 	tests := []struct {
 		name            string
 		objs            []client.Object
-		wantConnections []corev1alpha1.ConnectionEndpoint
+		wantConnections []oecorev1.ConnectionEndpoint
 	}{
 		{
 			name:            "preferTLS: TLS published but not required",
 			objs:            []client.Object{monitorSecret(), withTLS(livePSMDB(psmdbv1.AppStateReady, false, false), psmdbv1.TLSModePrefer)},
-			wantConnections: []corev1alpha1.ConnectionEndpoint{engine(&corev1alpha1.ConnectionTLS{CA: ca})},
+			wantConnections: []oecorev1.ConnectionEndpoint{engine(&oecorev1.ConnectionTLS{CA: ca})},
 		},
 		{
 			name:            "requireTLS: TLS required",
 			objs:            []client.Object{monitorSecret(), withTLS(livePSMDB(psmdbv1.AppStateReady, false, false), psmdbv1.TLSModeRequire)},
-			wantConnections: []corev1alpha1.ConnectionEndpoint{engine(&corev1alpha1.ConnectionTLS{Mode: corev1alpha1.ConnectionTLSRequired, CA: ca})},
+			wantConnections: []oecorev1.ConnectionEndpoint{engine(&oecorev1.ConnectionTLS{Mode: oecorev1.ConnectionTLSRequired, CA: ca})},
 		},
 		{
 			name:            "TLS disabled: plaintext only",
 			objs:            []client.Object{monitorSecret(), withTLS(livePSMDB(psmdbv1.AppStateReady, false, false), psmdbv1.TLSModeDisabled)},
-			wantConnections: []corev1alpha1.ConnectionEndpoint{engine(nil)},
+			wantConnections: []oecorev1.ConnectionEndpoint{engine(nil)},
 		},
 		{
 			name: "no monitor credential: nothing published",
@@ -140,9 +140,9 @@ func TestMonitoringSourcesConnections(t *testing.T) {
 			components = append(components, ep.Component)
 		}
 		assert.Equal(t, []string{common.ComponentEngine, common.ComponentConfigServer}, components)
-		assert.Equal(t, []corev1alpha1.MonitoringCredential{{
-			Profile:   corev1alpha1.CredentialProfileMonitor,
-			SecretRef: commonv1alpha1.SecretRef{Name: bindingTestInstance + "-monitor"},
+		assert.Equal(t, []oecorev1.MonitoringCredential{{
+			Profile:   oecorev1.CredentialProfileMonitor,
+			SecretRef: commonv1.SecretRef{Name: bindingTestInstance + "-monitor"},
 		}}, s.Credentials)
 	})
 
@@ -169,7 +169,7 @@ func TestMonitoringSourcesConnections(t *testing.T) {
 		hidden := engine(nil)
 		hidden.Component = common.ComponentHidden
 		hidden.PodSelector[controller.ComponentLabel] = common.ComponentHidden
-		assert.Equal(t, []corev1alpha1.ConnectionEndpoint{engine(nil), hidden}, s.Connections)
+		assert.Equal(t, []oecorev1.ConnectionEndpoint{engine(nil), hidden}, s.Connections)
 	})
 }
 
@@ -179,9 +179,9 @@ func TestSyncMonitorCredential(t *testing.T) {
 
 	t.Run("copies only the cluster monitor user while connections are required", func(t *testing.T) {
 		t.Parallel()
-		c, cl := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("coroot", "coroot")},
+		c, cl := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("coroot", "coroot")},
 			corootClass(), destination("coroot", "coroot", "", ""),
-			acceptedBinding("coroot", "coroot", "coroot", corev1alpha1.MonitoringExecutionModeExtensionManaged),
+			acceptedBinding("coroot", "coroot", "coroot", oecorev1.MonitoringExecutionModeExtensionManaged),
 			usersSecret(),
 		)
 
@@ -207,13 +207,13 @@ func TestSyncMonitorCredential(t *testing.T) {
 func TestRenderMonitoringPodAnnotations(t *testing.T) {
 	t.Parallel()
 
-	binding := acceptedBinding("coroot", "coroot", "coroot", corev1alpha1.MonitoringExecutionModeExtensionManaged)
-	binding.Status.PodMetadata = []monitoringv1alpha1.ComponentPodMetadata{
+	binding := acceptedBinding("coroot", "coroot", "coroot", oecorev1.MonitoringExecutionModeExtensionManaged)
+	binding.Status.PodMetadata = []monitoringv1.ComponentPodMetadata{
 		{Component: common.ComponentEngine, Annotations: map[string]string{"coroot.com/mongodb-scrape": "true", "sidecar.istio.io/inject": "true"}},
 		{Component: common.ComponentHidden, Annotations: map[string]string{"coroot.com/mongodb-scrape": "hidden"}},
 		{Component: common.ComponentConfigServer, Annotations: map[string]string{"coroot.com/mongodb-scrape": "cfg"}},
 	}
-	c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("coroot", "coroot")},
+	c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("coroot", "coroot")},
 		corootClass(), destination("coroot", "coroot", "", ""), binding,
 	)
 	psmdb := livePSMDB(psmdbv1.AppStateReady, true, false)

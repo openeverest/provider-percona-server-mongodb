@@ -27,9 +27,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -49,7 +49,7 @@ func TestPITRWindow_NoBackups(t *testing.T) {
 
 	got := pitrWindow(nil, nil)
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 	assert.Nil(t, got.EarliestRestorableTime)
 }
@@ -64,7 +64,7 @@ func TestPITRWindow_SpansAllBackups(t *testing.T) {
 	}, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	// Earliest is the oldest backup's completion; latest comes from the newest.
 	assert.Equal(t, pitrBase, got.EarliestRestorableTime.Time)
 	assert.Equal(t, pitrBase.Add(3*time.Hour), got.LatestRestorableTime.Time)
@@ -82,7 +82,7 @@ func TestPITRWindow_NewestBackupNotYetStamped(t *testing.T) {
 	}, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	assert.Equal(t, pitrBase.Add(time.Hour), got.LatestRestorableTime.Time)
 }
 
@@ -94,7 +94,7 @@ func TestPITRWindow_NoRestorableTimeYet(t *testing.T) {
 	}, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 	assert.Nil(t, got.LatestRestorableTime)
 }
@@ -111,7 +111,7 @@ func TestPITRWindow_LatestBeforeEarliestBase(t *testing.T) {
 	got := pitrWindow([]pitrSource{src}, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Nil(t, got.EarliestRestorableTime)
 }
 
@@ -123,7 +123,7 @@ func TestPITRWindow_StopsAtRestore(t *testing.T) {
 	got := pitrWindow([]pitrSource{mkPITRSource(0, true)}, &restoredAt)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	assert.Equal(t, pitrReasonBackupRequired, got.Reason)
 	assert.NotEmpty(t, got.Message)
 	assert.Equal(t, pitrBase, got.EarliestRestorableTime.Time)
@@ -141,7 +141,7 @@ func TestPITRWindow_RestartsAtFirstBackupAfterRestore(t *testing.T) {
 	}, &restoredAt)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	assert.Equal(t, pitrReasonWindowAvailable, got.Reason)
 	assert.Empty(t, got.Message)
 	assert.Equal(t, pitrBase.Add(2*time.Hour), got.EarliestRestorableTime.Time)
@@ -151,16 +151,16 @@ func TestPITRWindow_RestartsAtFirstBackupAfterRestore(t *testing.T) {
 func TestLastRestoreCompletedAt(t *testing.T) {
 	t.Parallel()
 
-	mk := func(state backupv1alpha1.RestoreState, offset time.Duration) backupv1alpha1.Restore {
+	mk := func(state backupv1.RestoreState, offset time.Duration) backupv1.Restore {
 		at := metav1.NewTime(pitrBase.Add(offset))
-		return backupv1alpha1.Restore{Status: backupv1alpha1.RestoreStatus{State: state, CompletedAt: &at}}
+		return backupv1.Restore{Status: backupv1.RestoreStatus{State: state, CompletedAt: &at}}
 	}
 
 	assert.Nil(t, lastRestoreCompletedAt(nil))
-	got := lastRestoreCompletedAt([]backupv1alpha1.Restore{
-		mk(backupv1alpha1.RestoreStateSucceeded, 2*time.Hour),
-		mk(backupv1alpha1.RestoreStateSucceeded, time.Hour),
-		mk(backupv1alpha1.RestoreStateFailed, 3*time.Hour),
+	got := lastRestoreCompletedAt([]backupv1.Restore{
+		mk(backupv1.RestoreStateSucceeded, 2*time.Hour),
+		mk(backupv1.RestoreStateSucceeded, time.Hour),
+		mk(backupv1.RestoreStateFailed, 3*time.Hour),
 	})
 	require.NotNil(t, got)
 	assert.Equal(t, pitrBase.Add(2*time.Hour), got.Time)
@@ -194,38 +194,38 @@ func TestPITRSources_IgnoresOperatorBackupsWithoutV2Backup(t *testing.T) {
 			LatestRestorableTime: &v2Latest,
 		},
 	}
-	otherStorage := backupv1alpha1.Backup{
+	otherStorage := backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "other-storage"},
-		Spec: backupv1alpha1.BackupSpec{
-			StorageRef: commonv1alpha1.ObjectRef{Name: "minio-secondary"},
+		Spec: backupv1.BackupSpec{
+			StorageRef: commonv1.ObjectRef{Name: "minio-secondary"},
 		},
-		Status: backupv1alpha1.BackupStatus{
-			State:       backupv1alpha1.BackupStateSucceeded,
+		Status: backupv1.BackupStatus{
+			State:       backupv1.BackupStateSucceeded,
 			CompletedAt: &v1Completed,
 		},
 	}
-	running := backupv1alpha1.Backup{
+	running := backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "running"},
-		Spec: backupv1alpha1.BackupSpec{
-			StorageRef: commonv1alpha1.ObjectRef{Name: "minio-primary"},
+		Spec: backupv1.BackupSpec{
+			StorageRef: commonv1.ObjectRef{Name: "minio-primary"},
 		},
-		Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateRunning},
+		Status: backupv1.BackupStatus{State: backupv1.BackupStateRunning},
 	}
-	v2 := backupv1alpha1.Backup{
+	v2 := backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "v2-backup"},
-		Spec: backupv1alpha1.BackupSpec{
-			StorageRef: commonv1alpha1.ObjectRef{Name: "minio-primary"},
+		Spec: backupv1.BackupSpec{
+			StorageRef: commonv1.ObjectRef{Name: "minio-primary"},
 		},
-		Status: backupv1alpha1.BackupStatus{
-			State:       backupv1alpha1.BackupStateSucceeded,
+		Status: backupv1.BackupStatus{
+			State:       backupv1.BackupStateSucceeded,
 			CompletedAt: &v2Completed,
-			OperatorBackupRef: &commonv1alpha1.TypedObjectRef{
+			OperatorBackupRef: &commonv1.TypedObjectRef{
 				Name: "op-name",
 			},
 		},
 	}
 
-	got := pitrSources([]backupv1alpha1.Backup{otherStorage, running, v2}, []psmdbv1.PerconaServerMongoDBBackup{v1Only, v2Op}, "minio-primary")
+	got := pitrSources([]backupv1.Backup{otherStorage, running, v2}, []psmdbv1.PerconaServerMongoDBBackup{v1Only, v2Op}, "minio-primary")
 
 	require.Len(t, got, 1)
 	assert.True(t, got[0].completedAt.Equal(&v2Completed))
@@ -238,29 +238,29 @@ func TestSelectPITRBaseBackupNoBaseFails(t *testing.T) {
 
 	completed := metav1.NewTime(time.Date(2026, 12, 21, 13, 58, 10, 0, time.UTC))
 	target := metav1.NewTime(time.Date(2026, 12, 21, 13, 57, 0, 0, time.UTC))
-	instance := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
-	backup := &backupv1alpha1.Backup{
+	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "v2-first", Namespace: "ns"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
-				InstanceRef: &commonv1alpha1.ObjectRef{Name: "db"},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
+				InstanceRef: &commonv1.ObjectRef{Name: "db"},
 			},
-			StorageRef: commonv1alpha1.ObjectRef{Name: "s1"},
+			StorageRef: commonv1.ObjectRef{Name: "s1"},
 		},
-		Status: backupv1alpha1.BackupStatus{
-			State:       backupv1alpha1.BackupStateSucceeded,
+		Status: backupv1.BackupStatus{
+			State:       backupv1.BackupStateSucceeded,
 			CompletedAt: &completed,
 		},
 	}
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	cl := fake.NewClientBuilder().
 		WithScheme(scheme).
-		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
-			b := obj.(*backupv1alpha1.Backup)
+		WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
+			b := obj.(*backupv1.Backup)
 			if b.Spec.Origin.InstanceRef == nil {
 				return nil
 			}
@@ -270,15 +270,15 @@ func TestSelectPITRBaseBackupNoBaseFails(t *testing.T) {
 		Build()
 	c := controller.NewContext(context.Background(), cl, instance, "percona-server-mongodb")
 
-	base, exec := selectPITRBaseBackup(c, "ns", "db", "s1", &backupv1alpha1.DataSourcePointInTime{
-		RecoveryTarget: backupv1alpha1.RecoveryTargetDate,
+	base, exec := selectPITRBaseBackup(c, "ns", "db", "s1", &backupv1.DataSourcePointInTime{
+		RecoveryTarget: backupv1.RecoveryTargetDate,
 		Date:           &target,
-		Source:         backupv1alpha1.StreamSource{StorageRef: commonv1alpha1.ObjectRef{Name: "s1"}},
+		Source:         backupv1.StreamSource{StorageRef: commonv1.ObjectRef{Name: "s1"}},
 	})
 
 	assert.Nil(t, base)
 	require.NotNil(t, exec)
-	assert.Equal(t, backupv1alpha1.RestoreStateFailed, exec.State)
+	assert.Equal(t, backupv1.RestoreStateFailed, exec.State)
 	assert.Contains(t, exec.Message, "No Succeeded backup")
 	assert.Contains(t, exec.Message, target.UTC().Format(time.RFC3339))
 }

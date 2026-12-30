@@ -30,8 +30,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -42,10 +42,10 @@ const (
 	hiddenTestNamespace = "db"
 )
 
-func hiddenTestEngine() corev1alpha1.ComponentSpec {
-	return corev1alpha1.ComponentSpec{
+func hiddenTestEngine() oecorev1.ComponentSpec {
+	return oecorev1.ComponentSpec{
 		Replicas: pointer.ToInt32(3),
-		Storage: &corev1alpha1.Storage{
+		Storage: &oecorev1.Storage{
 			Size:         resource.MustParse("25Gi"),
 			StorageClass: pointer.ToString("engine-class"),
 		},
@@ -58,23 +58,23 @@ func hiddenTestEngine() corev1alpha1.ComponentSpec {
 	}
 }
 
-func hiddenContext(t *testing.T, topology string, hidden *corev1alpha1.ComponentSpec, objs ...client.Object) *controller.Context {
+func hiddenContext(t *testing.T, topology string, hidden *oecorev1.ComponentSpec, objs ...client.Object) *controller.Context {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	components := map[string]corev1alpha1.ComponentSpec{
+	components := map[string]oecorev1.ComponentSpec{
 		common.ComponentEngine: hiddenTestEngine(),
 	}
 	if hidden != nil {
 		components[common.ComponentHidden] = *hidden
 	}
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: hiddenTestName, Namespace: hiddenTestNamespace},
-		Spec: corev1alpha1.InstanceSpec{
-			Topology:   &corev1alpha1.TopologySpec{Type: topology},
+		Spec: oecorev1.InstanceSpec{
+			Topology:   &oecorev1.TopologySpec{Type: topology},
 			Components: components,
 		},
 	}
@@ -125,8 +125,8 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 	t.Run("off while replicas are unset", func(t *testing.T) {
 		// A form that switched hidden members off can leave the component
 		// behind with other fields, such as a scheduling policy.
-		c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{
-			Storage: &corev1alpha1.Storage{Size: resource.MustParse("50Gi")},
+		c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{
+			Storage: &oecorev1.Storage{Size: resource.MustParse("50Gi")},
 		})
 
 		replsets, err := configureReplsets(c)
@@ -136,7 +136,7 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 	})
 
 	t.Run("unset resources and storage match the engine's", func(t *testing.T) {
-		c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)})
+		c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)})
 
 		replsets, err := configureReplsets(c)
 
@@ -154,7 +154,7 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 	})
 
 	t.Run("own resources and storage", func(t *testing.T) {
-		c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{
+		c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{
 			Replicas: pointer.ToInt32(4),
 			Resources: &corev1.ResourceRequirements{
 				Limits: corev1.ResourceList{
@@ -162,7 +162,7 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 					corev1.ResourceMemory: resource.MustParse("8Gi"),
 				},
 			},
-			Storage: &corev1alpha1.Storage{
+			Storage: &oecorev1.Storage{
 				Size:         resource.MustParse("100Gi"),
 				StorageClass: pointer.ToString("cheap"),
 			},
@@ -185,9 +185,9 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 	})
 
 	t.Run("only the size set keeps the engine's storage class", func(t *testing.T) {
-		c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{
+		c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{
 			Replicas: pointer.ToInt32(2),
-			Storage:  &corev1alpha1.Storage{Size: resource.MustParse("40Gi")},
+			Storage:  &oecorev1.Storage{Size: resource.MustParse("40Gi")},
 		})
 
 		replsets, err := configureReplsets(c)
@@ -200,9 +200,9 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 	})
 
 	t.Run("running hidden members keep their storage class", func(t *testing.T) {
-		c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{
+		c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{
 			Replicas: pointer.ToInt32(2),
-			Storage:  &corev1alpha1.Storage{StorageClass: pointer.ToString("fast")},
+			Storage:  &oecorev1.Storage{StorageClass: pointer.ToString("fast")},
 		}, liveWithHidden(pointer.ToString("slow")))
 
 		replsets, err := configureReplsets(c)
@@ -214,9 +214,9 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 	t.Run("hidden members turned on again take the requested class", func(t *testing.T) {
 		live := liveWithHidden(pointer.ToString("slow"))
 		live.Spec.Replsets[0].Hidden.Enabled = false
-		c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{
+		c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{
 			Replicas: pointer.ToInt32(2),
-			Storage:  &corev1alpha1.Storage{StorageClass: pointer.ToString("fast")},
+			Storage:  &oecorev1.Storage{StorageClass: pointer.ToString("fast")},
 		}, live)
 
 		replsets, err := configureReplsets(c)
@@ -226,7 +226,7 @@ func TestConfigureReplsetsHidden(t *testing.T) {
 	})
 
 	t.Run("not added to shards", func(t *testing.T) {
-		c := hiddenContext(t, "sharded", &corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)})
+		c := hiddenContext(t, "sharded", &oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)})
 
 		replsets, err := configureReplsets(c)
 
@@ -315,24 +315,24 @@ func TestDeleteUnusedHiddenVolumes(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		hidden *corev1alpha1.ComponentSpec
+		hidden *oecorev1.ComponentSpec
 		pods   []string
 		want   []string
 	}{
 		{
 			name:   "volumes of current hidden members stay",
-			hidden: &corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(4)},
+			hidden: &oecorev1.ComponentSpec{Replicas: pointer.ToInt32(4)},
 			want:   all,
 		},
 		{
 			name:   "scaled down: volumes beyond the size go once their pods are gone",
-			hidden: &corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)},
+			hidden: &oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)},
 			pods:   []string{"my-mongo-rs0-hidden-0", "my-mongo-rs0-hidden-1"},
 			want:   []string{engineVolume.Name, hidden0.Name, hidden1.Name},
 		},
 		{
 			name:   "scaled down: a volume stays while its pod is still running",
-			hidden: &corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)},
+			hidden: &oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)},
 			pods:   []string{"my-mongo-rs0-hidden-0", "my-mongo-rs0-hidden-1", "my-mongo-rs0-hidden-3"},
 			want:   []string{engineVolume.Name, hidden0.Name, hidden1.Name, hidden3.Name},
 		},
@@ -379,7 +379,7 @@ func TestHiddenScheduling(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		policy *commonv1alpha1.SchedulingPolicy
+		policy *commonv1.SchedulingPolicy
 		check  func(t *testing.T, az psmdbv1.MultiAZ)
 	}{
 		{
@@ -397,7 +397,7 @@ func TestHiddenScheduling(t *testing.T) {
 		},
 		{
 			name:   "own affinity",
-			policy: &commonv1alpha1.SchedulingPolicy{Affinity: affinity},
+			policy: &commonv1.SchedulingPolicy{Affinity: affinity},
 			check: func(t *testing.T, az psmdbv1.MultiAZ) {
 				require.NotNil(t, az.Affinity)
 				assert.Equal(t, affinity, az.Affinity.Advanced)
@@ -407,7 +407,7 @@ func TestHiddenScheduling(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{
+			c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{
 				Replicas:         pointer.ToInt32(2),
 				SchedulingPolicy: tt.policy,
 			})
@@ -579,7 +579,7 @@ func TestHiddenResourcesFallBackPerField(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := hiddenContext(t, "replicaSet", &corev1alpha1.ComponentSpec{
+			c := hiddenContext(t, "replicaSet", &oecorev1.ComponentSpec{
 				Replicas:  pointer.ToInt32(2),
 				Resources: tt.resources,
 			})
@@ -597,9 +597,9 @@ func TestHiddenResourcesFallBackPerField(t *testing.T) {
 func TestTurningHiddenOnWaitsForOldVolumes(t *testing.T) {
 	turnedOff := liveWithHidden(pointer.ToString("old-class"))
 	turnedOff.Spec.Replsets[0].Hidden.Enabled = false
-	hiddenOn := &corev1alpha1.ComponentSpec{
+	hiddenOn := &oecorev1.ComponentSpec{
 		Replicas: pointer.ToInt32(2),
-		Storage:  &corev1alpha1.Storage{StorageClass: pointer.ToString("new-class")},
+		Storage:  &oecorev1.Storage{StorageClass: pointer.ToString("new-class")},
 	}
 	oldVolume := func() *corev1.PersistentVolumeClaim {
 		return hiddenPVC("mongod-data-my-mongo-rs0-hidden-0", naming.ComponentHidden)

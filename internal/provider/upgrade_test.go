@@ -26,7 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -34,14 +34,14 @@ import (
 func skewContext(t *testing.T, objs ...client.Object) *controller.HookContext {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	return controller.NewHookContext(context.Background(), fakeClient, "psmdb")
 }
 
-func skewInstance(name string) corev1alpha1.Instance {
-	return corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "db"}}
+func skewInstance(name string) oecorev1.Instance {
+	return oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "db"}}
 }
 
 func skewPSMDB(name, crVersion string) *psmdbv1.PerconaServerMongoDB {
@@ -57,7 +57,7 @@ func TestCheckUpgrade(t *testing.T) {
 	t.Run("unset target version warns instead of going silent", func(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "")
 
-		issues := p.CheckUpgrade(skewContext(t), nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(skewContext(t), nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, controller.UpgradeWarning, issues[0].Severity)
@@ -68,7 +68,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "1.24.0")
 		c := skewContext(t, skewPSMDB("mongo-1", "1.21.0"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, controller.UpgradeError, issues[0].Severity)
@@ -83,7 +83,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "1.24.0")
 		c := skewContext(t, skewPSMDB("mongo-1", "1.25.0"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, controller.UpgradeError, issues[0].Severity)
@@ -95,7 +95,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "1.24.0")
 		c := skewContext(t, skewPSMDB("mongo-1", "1.22.0"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		assert.Empty(t, issues)
 	})
@@ -104,7 +104,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "1.24.0")
 		c := skewContext(t, skewPSMDB("mongo-1", "1.24.0"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		assert.Empty(t, issues)
 	})
@@ -113,7 +113,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "1.24.0")
 		c := skewContext(t, skewPSMDB("mongo-2", ""))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{
 			skewInstance("mongo-1"), // no engine CR at all
 			skewInstance("mongo-2"), // crVersion not yet pinned
 		})
@@ -124,7 +124,7 @@ func TestCheckUpgrade(t *testing.T) {
 	t.Run("unparseable target version degrades to a warning", func(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "not-a-version")
 
-		issues := p.CheckUpgrade(skewContext(t), nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(skewContext(t), nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, controller.UpgradeWarning, issues[0].Severity)
@@ -135,7 +135,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "1.24.0")
 		c := skewContext(t, skewPSMDB("mongo-1", "not-a-version"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, controller.UpgradeWarning, issues[0].Severity)
@@ -149,7 +149,7 @@ func TestCheckUpgrade(t *testing.T) {
 			skewPSMDB("mongo-2", "1.23.0"),
 			skewPSMDB("mongo-3", "1.20.0"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{
 			skewInstance("mongo-1"), skewInstance("mongo-2"), skewInstance("mongo-3"),
 		})
 
@@ -165,7 +165,7 @@ func TestCheckUpgrade(t *testing.T) {
 		now := metav1.Now()
 		in.DeletionTimestamp = &now
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{in})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{in})
 
 		assert.Empty(t, issues)
 	})
@@ -174,7 +174,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "2.0.0")
 		c := skewContext(t, skewPSMDB("mongo-1", "1.24.0"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, controller.UpgradeError, issues[0].Severity)
@@ -186,7 +186,7 @@ func TestCheckUpgrade(t *testing.T) {
 		t.Setenv(targetOperatorVersionEnv, "1.24.0")
 		c := skewContext(t, skewPSMDB("mongo-1", "2.0.0"))
 
-		issues := p.CheckUpgrade(c, nil, []corev1alpha1.Instance{skewInstance("mongo-1")})
+		issues := p.CheckUpgrade(c, nil, []oecorev1.Instance{skewInstance("mongo-1")})
 
 		require.Len(t, issues, 1)
 		assert.Equal(t, controller.UpgradeError, issues[0].Severity)

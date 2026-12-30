@@ -31,9 +31,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -46,13 +46,13 @@ func TestApplyPMMBindings(t *testing.T) {
 			Data:       map[string][]byte{"token": []byte("secret-token")},
 		}
 	}
-	pmmEntry := []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-dst")}
+	pmmEntry := []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-dst")}
 
 	t.Run("renders spec.pmm from an Accepted binding", func(t *testing.T) {
 		t.Parallel()
 
 		c, _ := bindingContext(t, pmmEntry,
-			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			destination("pmm-dst", "pmm", "https://pmm.example.com:8443/", "pmm-token"),
 			pmmClass("percona/pmm-client:3.8.0"),
 			pmmToken(),
@@ -81,14 +81,14 @@ func TestApplyPMMBindings(t *testing.T) {
 
 		reason, message, staged := c.MonitoringBindingResult(bindingTestInstance + "-pmm")
 		require.True(t, staged)
-		assert.Equal(t, monitoringv1alpha1.ReasonAgentTLSNotVerified, reason)
+		assert.Equal(t, monitoringv1.ReasonAgentTLSNotVerified, reason)
 		assert.Contains(t, message, "PMM_AGENT_SERVER_INSECURE_TLS=1")
 	})
 
 	t.Run("binding parameters override the size tier resources", func(t *testing.T) {
 		t.Parallel()
 
-		b := acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+		b := acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 		b.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"resources":{"limits":{"memory":"1Gi"},"requests":{"cpu":"250m"}}}`)}
 		c, _ := bindingContext(t, pmmEntry, b,
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
@@ -107,7 +107,7 @@ func TestApplyPMMBindings(t *testing.T) {
 	t.Run("resources other than cpu and memory are not rendered", func(t *testing.T) {
 		t.Parallel()
 
-		b := acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+		b := acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 		b.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"resources":{"limits":{"memory":"1Gi","ephemeral-storage":"1Gi"}}}`)}
 		c, _ := bindingContext(t, pmmEntry, b,
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
@@ -124,7 +124,7 @@ func TestApplyPMMBindings(t *testing.T) {
 	t.Run("an entry limit below the tier request lowers the request to the limit", func(t *testing.T) {
 		t.Parallel()
 
-		b := acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+		b := acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 		b.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"resources":{"limits":{"cpu":"50m","memory":"64Mi"}}}`)}
 		c, _ := bindingContext(t, pmmEntry, b,
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
@@ -154,7 +154,7 @@ func TestApplyPMMBindings(t *testing.T) {
 				t.Parallel()
 
 				c, _ := bindingContextWith(t, interceptor.Funcs{}, engineMemory, pmmEntry,
-					acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+					acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 					destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 					pmmClass("percona/pmm-client:3.8.0"),
 					pmmToken(),
@@ -170,7 +170,7 @@ func TestApplyPMMBindings(t *testing.T) {
 	t.Run("a binding that is not Accepted keeps the live rendering", func(t *testing.T) {
 		t.Parallel()
 
-		b := acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged)
+		b := acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged)
 		b.Status.Conditions = nil
 		live := livePSMDB(psmdbv1.AppStateReady, false, false)
 		c, _ := bindingContext(t, pmmEntry, b,
@@ -189,9 +189,9 @@ func TestApplyPMMBindings(t *testing.T) {
 		t.Parallel()
 
 		type objects struct {
-			binding *monitoringv1alpha1.MonitoringBinding
-			dst     *monitoringv1alpha1.MonitoringDestination
-			class   *monitoringv1alpha1.MonitoringClass
+			binding *monitoringv1.MonitoringBinding
+			dst     *monitoringv1.MonitoringDestination
+			class   *monitoringv1.MonitoringClass
 			token   *corev1.Secret
 		}
 		live := livePSMDB(psmdbv1.AppStateReady, false, false)
@@ -233,7 +233,7 @@ func TestApplyPMMBindings(t *testing.T) {
 			},
 			"authentication mode the class does not list": {
 				func(o *objects) {
-					o.dst.Spec.Authentication = commonv1alpha1.Authentication{Mode: commonv1alpha1.AuthModeAnonymous}
+					o.dst.Spec.Authentication = commonv1.Authentication{Mode: commonv1.AuthModeAnonymous}
 				},
 				`MonitoringClass "pmm" has no authentication mode "Anonymous"`,
 			},
@@ -266,7 +266,7 @@ func TestApplyPMMBindings(t *testing.T) {
 				t.Parallel()
 
 				o := objects{
-					binding: acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+					binding: acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 					dst:     destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 					class:   pmmClass("percona/pmm-client:3.8.0"),
 					token:   pmmToken(),
@@ -284,7 +284,7 @@ func TestApplyPMMBindings(t *testing.T) {
 
 				reason, message, staged := c.MonitoringBindingResult(bindingTestInstance + "-pmm")
 				require.True(t, staged)
-				assert.Equal(t, monitoringv1alpha1.ReasonRenderFailed, reason)
+				assert.Equal(t, monitoringv1.ReasonRenderFailed, reason)
 				assert.Contains(t, message, tc.message)
 			})
 		}
@@ -313,7 +313,7 @@ func TestApplyPMMBindings(t *testing.T) {
 				t.Parallel()
 
 				c, _ := bindingContextWith(t, funcs, "1G", pmmEntry,
-					acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+					acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 					destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 					pmmClass("percona/pmm-client:3.8.0"),
 					pmmToken(),
@@ -333,7 +333,7 @@ func TestApplyPMMBindings(t *testing.T) {
 		t.Parallel()
 
 		c, _ := bindingContext(t, pmmEntry,
-			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			destination("pmm-dst", "pmm", "pmm.example.com", "pmm-token"),
 			pmmClass("percona/pmm-client:3.8.0"),
 			pmmToken(),
@@ -345,14 +345,14 @@ func TestApplyPMMBindings(t *testing.T) {
 
 		reason, _, staged := c.MonitoringBindingResult(bindingTestInstance + "-pmm")
 		require.True(t, staged)
-		assert.Equal(t, monitoringv1alpha1.ReasonRenderFailed, reason)
+		assert.Equal(t, monitoringv1.ReasonRenderFailed, reason)
 	})
 
 	t.Run("removing the entry disables PMM while its binding still exists", func(t *testing.T) {
 		t.Parallel()
 
 		c, _ := bindingContext(t, nil,
-			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 			pmmClass("percona/pmm-client:3.8.0"),
 			pmmToken(),
@@ -370,8 +370,8 @@ func TestApplyPMMBindings(t *testing.T) {
 	t.Run("a usable pmm binding renders while another entry has no binding yet", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-dst"), entry("prom", "prom-dst")},
-			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-dst"), entry("prom", "prom-dst")},
+			acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 			pmmClass("percona/pmm-client:3.8.0"),
 			pmmToken(),
@@ -412,8 +412,8 @@ func TestApplyPMMBindings(t *testing.T) {
 	t.Run("without a pmm entry spec.pmm is disabled", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
-			acceptedBinding("prom", "prom-dst", "prometheus", corev1alpha1.MonitoringExecutionModeExtensionManaged),
+		c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
+			acceptedBinding("prom", "prom-dst", "prometheus", oecorev1.MonitoringExecutionModeExtensionManaged),
 			destination("prom-dst", "prometheus", "", ""),
 			metricsClass("prometheus"),
 			livePSMDB(psmdbv1.AppStateReady, false, false),
@@ -429,7 +429,7 @@ func TestApplyPMMBindings(t *testing.T) {
 
 		operatorKeys := map[string][]byte{psmdbv1.EnvMongoDBDatabaseAdminPassword: []byte("pw")}
 		c, cl := bindingContext(t, pmmEntry,
-			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 			pmmClass("percona/pmm-client:3.8.0"),
 			pmmToken(),

@@ -22,7 +22,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
@@ -98,7 +98,7 @@ func replsetSize(replicas *int32) int32 {
 }
 
 // configureReplset configures a single replset based on the provided parameters.
-func configureReplset(name string, size int32, resources *corev1.ResourceRequirements, storageSize *corev1alpha1.Storage, expose bool, config string, service *corev1alpha1.Service) *psmdbv1.ReplsetSpec {
+func configureReplset(name string, size int32, resources *corev1.ResourceRequirements, storageSize *oecorev1.Storage, expose bool, config string, service *oecorev1.Service) *psmdbv1.ReplsetSpec {
 	configuration := psmdbDefaultConfigurationTemplate
 	if config != "" {
 		configuration = config
@@ -153,7 +153,7 @@ func mongodResources(resources *corev1.ResourceRequirements) corev1.ResourceRequ
 // mongodVolume builds the data volume of mongod pods: the size the storage
 // sets, on its storage class or the cluster's default. Validate requires the
 // size; only a legacy Instance lacks one (see legacyStorageSize).
-func mongodVolume(storage *corev1alpha1.Storage) *psmdbv1.VolumeSpec {
+func mongodVolume(storage *oecorev1.Storage) *psmdbv1.VolumeSpec {
 	volume := &psmdbv1.VolumeSpec{
 		PersistentVolumeClaim: psmdbv1.PVCSpec{
 			PersistentVolumeClaimSpec: &corev1.PersistentVolumeClaimSpec{
@@ -179,7 +179,7 @@ func mongodVolume(storage *corev1alpha1.Storage) *psmdbv1.VolumeSpec {
 
 // configureExpose configures the Expose configuration from a Service spec.
 // If service is nil, returns a default configuration with ClusterIP.
-func configureExpose(service *corev1alpha1.Service) psmdbv1.Expose {
+func configureExpose(service *oecorev1.Service) psmdbv1.Expose {
 	ex := psmdbv1.Expose{
 		ExposeType:         corev1.ServiceTypeClusterIP,
 		ServiceAnnotations: map[string]string{},

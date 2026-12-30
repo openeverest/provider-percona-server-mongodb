@@ -1,6 +1,6 @@
 # With its destination gone core revokes Accepted; the hold rule keeps the
 # live PMM rendering and the runtime reports it Retained.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
@@ -22,7 +22,7 @@ spec:
     serverHost: pmm-it.example.com
     image: percona/pmm-client:3.8.0
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: psmdb-bindings

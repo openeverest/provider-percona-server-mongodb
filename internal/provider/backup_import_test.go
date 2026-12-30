@@ -21,16 +21,16 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
 )
 
-func testImport() *backupv1alpha1.BackupImport {
-	return &backupv1alpha1.BackupImport{
+func testImport() *backupv1.BackupImport {
+	return &backupv1.BackupImport{
 		ObjectMeta: metav1.ObjectMeta{Name: "imp", Namespace: "team-a"},
-		Spec: backupv1alpha1.BackupImportSpec{
-			ClassRef:   commonv1alpha1.ObjectRef{Name: "percona-backup-mongodb"},
-			StorageRef: commonv1alpha1.ObjectRef{Name: "my-s3"},
+		Spec: backupv1.BackupImportSpec{
+			ClassRef:   commonv1.ObjectRef{Name: "percona-backup-mongodb"},
+			StorageRef: commonv1.ObjectRef{Name: "my-s3"},
 		},
 	}
 }
@@ -43,7 +43,7 @@ func TestParsePBM(t *testing.T) {
 		key     string
 		data    string
 		wantErr bool
-		want    *backupv1alpha1.Backup
+		want    *backupv1.Backup
 	}{
 		{
 			name: "replica-set",
@@ -59,28 +59,28 @@ func TestParsePBM(t *testing.T) {
 					{"name":"rs0"}
 				]
 			}`,
-			want: &backupv1alpha1.Backup{
+			want: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "import-d973d28935d6e0ab",
 					Namespace: "team-a",
 				},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type: backupv1alpha1.BackupOriginTypeExternal,
-						External: &backupv1alpha1.BackupOriginExternal{
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type: backupv1.BackupOriginTypeExternal,
+						External: &backupv1.BackupOriginExternal{
 							Path:        "2026-09-01T05:55:39Z",
 							StartedAt:   metav1.Unix(1756705000, 0),
 							CompletedAt: metav1.Unix(1756705060, 0),
-							SourceMetadata: &backupv1alpha1.BackupSourceMetadata{
+							SourceMetadata: &backupv1.BackupSourceMetadata{
 								EngineVersion: "8.0.19-7",
 								BackupType:    "logical",
 								Topology:      "replicaSet",
 							},
 						},
 					},
-					ClassRef:       commonv1alpha1.ObjectRef{Name: "percona-backup-mongodb"},
-					StorageRef:     commonv1alpha1.ObjectRef{Name: "my-s3"},
-					DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+					ClassRef:       commonv1.ObjectRef{Name: "percona-backup-mongodb"},
+					StorageRef:     commonv1.ObjectRef{Name: "my-s3"},
+					DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 				},
 			},
 		},
@@ -99,28 +99,28 @@ func TestParsePBM(t *testing.T) {
 					{"name":"cfg","iscs":true}
 				]
 			}`,
-			want: &backupv1alpha1.Backup{
+			want: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "import-fc82dae5135a00cc",
 					Namespace: "team-a",
 				},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type: backupv1alpha1.BackupOriginTypeExternal,
-						External: &backupv1alpha1.BackupOriginExternal{
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type: backupv1.BackupOriginTypeExternal,
+						External: &backupv1.BackupOriginExternal{
 							Path:        "2026-10-08T01:52:10Z",
 							StartedAt:   metav1.Unix(1791424330, 0),
 							CompletedAt: metav1.Unix(1791424356, 0),
-							SourceMetadata: &backupv1alpha1.BackupSourceMetadata{
+							SourceMetadata: &backupv1.BackupSourceMetadata{
 								EngineVersion: "8.0.12-4",
 								BackupType:    "logical",
 								Topology:      "sharded",
 							},
 						},
 					},
-					ClassRef:       commonv1alpha1.ObjectRef{Name: "percona-backup-mongodb"},
-					StorageRef:     commonv1alpha1.ObjectRef{Name: "my-s3"},
-					DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+					ClassRef:       commonv1.ObjectRef{Name: "percona-backup-mongodb"},
+					StorageRef:     commonv1.ObjectRef{Name: "my-s3"},
+					DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 				},
 			},
 		},
@@ -138,28 +138,28 @@ func TestParsePBM(t *testing.T) {
 					{"name":"rs0"}
 				]
 			}`,
-			want: &backupv1alpha1.Backup{
+			want: &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "import-962afc4ee8c08997",
 					Namespace: "team-a",
 				},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin: backupv1alpha1.BackupOrigin{
-						Type: backupv1alpha1.BackupOriginTypeExternal,
-						External: &backupv1alpha1.BackupOriginExternal{
+				Spec: backupv1.BackupSpec{
+					Origin: backupv1.BackupOrigin{
+						Type: backupv1.BackupOriginTypeExternal,
+						External: &backupv1.BackupOriginExternal{
 							Path:        "mongodb-lz4/458f1ae5-140f-4867-ab92-4c36e6f007f8/2026-08-20T02:02:50Z",
 							StartedAt:   metav1.Unix(1787191371, 0),
 							CompletedAt: metav1.Unix(1787191377, 0),
-							SourceMetadata: &backupv1alpha1.BackupSourceMetadata{
+							SourceMetadata: &backupv1.BackupSourceMetadata{
 								EngineVersion: "8.0.19-7",
 								BackupType:    "logical",
 								Topology:      "replicaSet",
 							},
 						},
 					},
-					ClassRef:       commonv1alpha1.ObjectRef{Name: "percona-backup-mongodb"},
-					StorageRef:     commonv1alpha1.ObjectRef{Name: "my-s3"},
-					DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+					ClassRef:       commonv1.ObjectRef{Name: "percona-backup-mongodb"},
+					StorageRef:     commonv1.ObjectRef{Name: "my-s3"},
+					DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 				},
 			},
 		},

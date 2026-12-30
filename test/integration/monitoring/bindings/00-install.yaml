@@ -1,6 +1,6 @@
 ---
 # A minimal pmm class, under a test-local name.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: pmm-it
@@ -39,7 +39,7 @@ spec:
                 type: string
 ---
 # A minimal prometheus class, under a test-local name.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: prometheus-it
@@ -60,7 +60,7 @@ spec:
             type: string
 ---
 # A minimal victoriametrics class, under a test-local name.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: victoriametrics-it
@@ -88,7 +88,7 @@ type: Opaque
 data:
   token: YWJjZGVm
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-it
@@ -102,7 +102,7 @@ spec:
     credentialsSecretRef:
       name: pmm-it-token
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: prometheus-it
@@ -113,7 +113,7 @@ spec:
     podMonitorLabels:
       release: kps
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: victoriametrics-it

@@ -33,9 +33,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition/backupclasses"
@@ -373,7 +373,7 @@ func SyncPSMDB(c *controller.Context) error {
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    true,
 				State:   controller.DataSourceStateFailed,
-				Reason:  corev1alpha1.ReasonDataSourceUserSecretMismatch,
+				Reason:  oecorev1.ReasonDataSourceUserSecretMismatch,
 				Message: "restore failed: supplied credentials do not match the users in the source backup: " + authErr,
 			})
 			return nil
@@ -382,7 +382,7 @@ func SyncPSMDB(c *controller.Context) error {
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    false,
 				State:   controller.DataSourceStateWaiting,
-				Reason:  corev1alpha1.ReasonDataSourceWaitingForCluster,
+				Reason:  oecorev1.ReasonDataSourceWaitingForCluster,
 				Message: "waiting for PerconaServerMongoDB to be Ready and publish a BackupVersion",
 			})
 			return nil
@@ -402,7 +402,7 @@ func SyncPSMDB(c *controller.Context) error {
 // .spec.dataSource. An auth error seen after that says nothing about the
 // credentials it was seeded with.
 func dataSourceSeeded(c *controller.Context) bool {
-	return meta.IsStatusConditionTrue(c.Instance().Status.Conditions, corev1alpha1.ConditionDataSourceReady)
+	return meta.IsStatusConditionTrue(c.Instance().Status.Conditions, oecorev1.ConditionDataSourceReady)
 }
 
 // unrecoverableAuthError returns the operator's error message when
@@ -558,11 +558,11 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    true,
 				State:   controller.DataSourceStateFailed,
-				Reason:  corev1alpha1.ReasonDataSourceFailed,
+				Reason:  oecorev1.ReasonDataSourceFailed,
 				Message: fmt.Sprintf("source Instance credentials secret %q not found; the source Instance may have been deleted", sourceSecretName),
 			})
 			return &controller.DataSourceConfigError{
-				Reason:  corev1alpha1.ReasonDataSourceFailed,
+				Reason:  oecorev1.ReasonDataSourceFailed,
 				Message: fmt.Sprintf("source Instance credentials secret %q not found; the source Instance may have been deleted", sourceSecretName),
 			}
 		}
@@ -604,11 +604,11 @@ func createSecret(c *controller.Context, targetSecretName string, data map[strin
 func dataSourceInstanceName(c *controller.Context) (string, error) {
 	ds := c.Instance().Spec.DataSource
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil || ds.Backup.BackupRef.Name == "" {
 			return "", nil
 		}
-		srcBackup := &backupv1alpha1.Backup{}
+		srcBackup := &backupv1.Backup{}
 		if err := c.Get(srcBackup, ds.Backup.BackupRef.Name); err != nil {
 			if apierrors.IsNotFound(err) {
 				return "", nil
@@ -622,7 +622,7 @@ func dataSourceInstanceName(c *controller.Context) (string, error) {
 			)
 		}
 		return srcBackup.Spec.Origin.InstanceRef.Name, nil
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		if ds.PointInTime == nil || ds.PointInTime.Source.InstanceRef == nil {
 			return "", nil
 		}
@@ -681,7 +681,7 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 		SchemeFuncs: []func(*runtime.Scheme) error{
 			psmdbv1.SchemeBuilder.AddToScheme,
 			// Sync lists MonitoringBindings and the conformance harness's scheme has only these.
-			monitoringv1alpha1.SchemeBuilder.AddToScheme,
+			monitoringv1.SchemeBuilder.AddToScheme,
 			// Deployments are read to discover the running operator version,
 			// StatefulSets to tell whether the cluster has rolled out.
 			appsv1.AddToScheme,
@@ -701,7 +701,7 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 			// keep reporting it until an unrelated event arrived. Standalone
 			// Restores are not owned by the Instance, so map them via
 			// spec.instanceRef.
-			controller.WatchExternal(&backupv1alpha1.Restore{},
+			controller.WatchExternal(&backupv1.Restore{},
 				handler.EnqueueRequestsFromMapFunc(enqueueRestoreInstance()),
 			),
 			// Watch the cluster's StatefulSets: the Instance has converged
@@ -723,7 +723,7 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 			// Instance's first Succeeded Backup, updates when that status is
 			// written. Operator-backup events can arrive before the Backup
 			// status does.
-			controller.WatchExternal(&backupv1alpha1.Backup{},
+			controller.WatchExternal(&backupv1.Backup{},
 				handler.EnqueueRequestsFromMapFunc(enqueueBackupInstance()),
 			),
 		},

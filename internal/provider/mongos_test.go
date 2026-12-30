@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -47,18 +47,18 @@ func mongosConfiguration(t *testing.T, configuration string) *runtime.RawExtensi
 
 // mongosContext builds a sharded-topology Context with the given proxy
 // component, for exercising configureMongos in isolation.
-func mongosContext(t *testing.T, proxy corev1alpha1.ComponentSpec) *controller.Context {
+func mongosContext(t *testing.T, proxy oecorev1.ComponentSpec) *controller.Context {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"},
-		Spec: corev1alpha1.InstanceSpec{
-			Topology: &corev1alpha1.TopologySpec{Type: "sharded"},
-			Components: map[string]corev1alpha1.ComponentSpec{
+		Spec: oecorev1.InstanceSpec{
+			Topology: &oecorev1.TopologySpec{Type: "sharded"},
+			Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentProxy: proxy,
 			},
 		},
@@ -74,7 +74,7 @@ func TestConfigureMongosConfiguration(t *testing.T) {
 
 	t.Run("configuration is passed through verbatim", func(t *testing.T) {
 		t.Parallel()
-		c := mongosContext(t, corev1alpha1.ComponentSpec{
+		c := mongosContext(t, oecorev1.ComponentSpec{
 			Replicas:   pointer.ToInt32(3),
 			Parameters: mongosConfiguration(t, "systemLog:\n  verbosity: 1\n"),
 		})
@@ -87,7 +87,7 @@ func TestConfigureMongosConfiguration(t *testing.T) {
 
 	t.Run("no parameters leaves configuration empty", func(t *testing.T) {
 		t.Parallel()
-		c := mongosContext(t, corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(3)})
+		c := mongosContext(t, oecorev1.ComponentSpec{Replicas: pointer.ToInt32(3)})
 
 		mongos, err := configureMongos(c)
 
@@ -101,9 +101,9 @@ func TestConfigureMongosExpose(t *testing.T) {
 
 	t.Run("proxy service is exposed through mongos", func(t *testing.T) {
 		t.Parallel()
-		c := mongosContext(t, corev1alpha1.ComponentSpec{
+		c := mongosContext(t, oecorev1.ComponentSpec{
 			Replicas: pointer.ToInt32(3),
-			Service:  &corev1alpha1.Service{Type: corev1.ServiceTypeLoadBalancer},
+			Service:  &oecorev1.Service{Type: corev1.ServiceTypeLoadBalancer},
 		})
 
 		mongos, err := configureMongos(c)
@@ -114,7 +114,7 @@ func TestConfigureMongosExpose(t *testing.T) {
 
 	t.Run("no service defaults to ClusterIP", func(t *testing.T) {
 		t.Parallel()
-		c := mongosContext(t, corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(3)})
+		c := mongosContext(t, oecorev1.ComponentSpec{Replicas: pointer.ToInt32(3)})
 
 		mongos, err := configureMongos(c)
 

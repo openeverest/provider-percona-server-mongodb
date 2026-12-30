@@ -109,7 +109,7 @@ spec:
       try:
         - assert:
             resource:
-              apiVersion: monitoring.openeverest.io/v1alpha1
+              apiVersion: monitoring.openeverest.io/v1
               kind: MonitoringDestination
               metadata:
                 name: pmm-it
@@ -128,7 +128,7 @@ spec:
               kubectl -n $NAMESPACE patch monitoringdestination/pmm-it --type=merge -p '{"metadata":{"finalizers":null}}'
         - error:
             resource:
-              apiVersion: monitoring.openeverest.io/v1alpha1
+              apiVersion: monitoring.openeverest.io/v1
               kind: MonitoringDestination
               metadata:
                 name: pmm-it
@@ -184,7 +184,7 @@ spec:
               # The PSMDB operator is scaled to 0, so nothing processes the psmdb finalizers.
               kubectl -n $NAMESPACE patch psmdb/psmdb-bindings -p '{"metadata":{"finalizers":null}}' --type merge
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: psmdb-bindings
             for:

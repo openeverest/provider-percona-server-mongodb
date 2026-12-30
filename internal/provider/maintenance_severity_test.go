@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
 	"github.com/stretchr/testify/assert"
 )
@@ -50,16 +50,16 @@ func TestClusterRestartSeverity(t *testing.T) {
 	tests := []struct {
 		name    string
 		live    *psmdbv1.PerconaServerMongoDB
-		wantSev corev1alpha1.MaintenanceSeverity
+		wantSev oecorev1.MaintenanceSeverity
 	}{
-		{name: "no cluster yet has no failover target", live: nil, wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "no replica sets configured has no failover target", live: &psmdbv1.PerconaServerMongoDB{}, wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "single-member replica set", live: severityTestCluster(1), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "three-member replica set", live: severityTestCluster(3), wantSev: corev1alpha1.MaintenanceRollingRestart},
-		{name: "one of several replica sets is single-member", live: severityTestCluster(3, 1), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "sharded, all HA", live: severityTestShardedCluster(3, 3, 2), wantSev: corev1alpha1.MaintenanceRollingRestart},
-		{name: "sharded, single-member config server", live: severityTestShardedCluster(3, 1, 2), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "sharded, single mongos pod", live: severityTestShardedCluster(3, 3, 1), wantSev: corev1alpha1.MaintenanceDowntime},
+		{name: "no cluster yet has no failover target", live: nil, wantSev: oecorev1.MaintenanceDowntime},
+		{name: "no replica sets configured has no failover target", live: &psmdbv1.PerconaServerMongoDB{}, wantSev: oecorev1.MaintenanceDowntime},
+		{name: "single-member replica set", live: severityTestCluster(1), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "three-member replica set", live: severityTestCluster(3), wantSev: oecorev1.MaintenanceRollingRestart},
+		{name: "one of several replica sets is single-member", live: severityTestCluster(3, 1), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "sharded, all HA", live: severityTestShardedCluster(3, 3, 2), wantSev: oecorev1.MaintenanceRollingRestart},
+		{name: "sharded, single-member config server", live: severityTestShardedCluster(3, 1, 2), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "sharded, single mongos pod", live: severityTestShardedCluster(3, 3, 1), wantSev: oecorev1.MaintenanceDowntime},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

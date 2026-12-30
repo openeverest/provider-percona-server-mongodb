@@ -41,9 +41,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
@@ -108,7 +108,7 @@ var externalResyncStuck = 45 * time.Second
 // a provider release with a newer PBM does not restart running instances. The
 // runtime resolves versions only for components present on the Instance, and
 // backups do not need the backupAgent component.
-func backupAgentImage(spec *corev1alpha1.ProviderSpec, in *corev1alpha1.Instance) string {
+func backupAgentImage(spec *oecorev1.ProviderSpec, in *oecorev1.Instance) string {
 	version := in.Spec.Components[common.ComponentBackupAgent].Version
 	if version == "" {
 		if bundle, err := controller.ResolveVersionBundle(spec, controller.EffectiveVersionBundleName(spec, in)); err == nil {
@@ -190,7 +190,7 @@ func buildBackupSpec(c *controller.Context) (psmdbv1.BackupSpec, error) {
 	}
 	// Schedules, PITR and the main storage only reach the storages the engine
 	// gets: a task naming a missing storage stops the operator's reconcile.
-	rendered := make([]corev1alpha1.InstanceBackupStorage, 0, len(storages))
+	rendered := make([]oecorev1.InstanceBackupStorage, 0, len(storages))
 	for _, s := range backupCfg.Storages {
 		if _, ok := storages[s.StorageRef.Name]; ok {
 			rendered = append(rendered, s)
@@ -205,7 +205,7 @@ func buildBackupSpec(c *controller.Context) (psmdbv1.BackupSpec, error) {
 		_, ok := storages[t.StorageName]
 		return !ok
 	})
-	pitrSpec.Enabled = pitrSpec.Enabled && slices.ContainsFunc(rendered, func(s corev1alpha1.InstanceBackupStorage) bool {
+	pitrSpec.Enabled = pitrSpec.Enabled && slices.ContainsFunc(rendered, func(s oecorev1.InstanceBackupStorage) bool {
 		return s.PITR != nil && s.PITR.Enabled
 	})
 	bs.Enabled = true
@@ -257,7 +257,7 @@ func decodeBackupParameters(raw *runtime.RawExtension) (perconabackupmongodb.Per
 // generated BackupClass manifest carries, e.g. the type/compressionType
 // enums and the compressionLevel range), so a value the class does not
 // support is rejected instead of silently falling back to engine defaults.
-func parseBackupParameters(c *controller.Context, backup *backupv1alpha1.Backup) (perconabackupmongodb.PerconaBackupParameters, controller.BackupExecutionStatus, error) {
+func parseBackupParameters(c *controller.Context, backup *backupv1.Backup) (perconabackupmongodb.PerconaBackupParameters, controller.BackupExecutionStatus, error) {
 	var params perconabackupmongodb.PerconaBackupParameters
 	raw := backup.Spec.Parameters
 	if raw == nil || raw.Raw == nil {
@@ -268,7 +268,7 @@ func parseBackupParameters(c *controller.Context, backup *backupv1alpha1.Backup)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return params, controller.BackupExecutionStatus{
-				State:   backupv1alpha1.BackupStatePending,
+				State:   backupv1.BackupStatePending,
 				Message: fmt.Sprintf("Waiting for BackupClass %q to exist", backup.Spec.ClassRef.Name),
 			}, nil
 		}
@@ -277,7 +277,7 @@ func parseBackupParameters(c *controller.Context, backup *backupv1alpha1.Backup)
 
 	if err := bc.Spec.ParametersSchema.Validate(raw); err != nil {
 		return params, controller.BackupExecutionStatus{
-			State:   backupv1alpha1.BackupStateFailed,
+			State:   backupv1.BackupStateFailed,
 			Message: fmt.Sprintf("Invalid parameters for BackupClass %q: %v", bc.Name, err),
 		}, nil
 	}
@@ -325,7 +325,7 @@ func decodePITRParameters(raw *runtime.RawExtension) (perconabackupmongodb.Perco
 // per-schedule/per-run parameters in PerconaBackupParameters/PerconaRestoreParameters.
 // A missing schema (e.g. in tests that build a bare Provider) skips
 // validation rather than rejecting every payload.
-func decodeBackupAgentParameters(spec *corev1alpha1.ProviderSpec, raw *runtime.RawExtension) (components.BackupParameters, error) {
+func decodeBackupAgentParameters(spec *oecorev1.ProviderSpec, raw *runtime.RawExtension) (components.BackupParameters, error) {
 	var params components.BackupParameters
 	if raw == nil || raw.Raw == nil {
 		return params, nil
@@ -489,8 +489,8 @@ func applyBackupParamsToBackup(dst *psmdbv1.PerconaServerMongoDBBackupSpec, para
 // no storage has PITR enabled. PSMDB only supports a single PITR stream per
 // cluster, so configuring more than one PITR-enabled storage is rejected as a
 // configuration error.
-func pitrStorage(storages []corev1alpha1.InstanceBackupStorage) (*corev1alpha1.InstanceBackupStorage, error) {
-	var found *corev1alpha1.InstanceBackupStorage
+func pitrStorage(storages []oecorev1.InstanceBackupStorage) (*oecorev1.InstanceBackupStorage, error) {
+	var found *oecorev1.InstanceBackupStorage
 	var names []string
 	for i := range storages {
 		s := &storages[i]
@@ -512,7 +512,7 @@ func pitrStorage(storages []corev1alpha1.InstanceBackupStorage) (*corev1alpha1.I
 // The PITR-enabled storage's .pitr.parameters (oplog span, oplog-only mode,
 // compression), validated against the BackupClass's pitrParametersSchema, are
 // applied onto the cluster-global spec; unset fields leave PBM's defaults.
-func buildPSMDBPITRSpec(storages []corev1alpha1.InstanceBackupStorage) (psmdbv1.PITRSpec, error) {
+func buildPSMDBPITRSpec(storages []oecorev1.InstanceBackupStorage) (psmdbv1.PITRSpec, error) {
 	storage, err := pitrStorage(storages)
 	if err != nil {
 		return psmdbv1.PITRSpec{}, err
@@ -552,7 +552,7 @@ func buildPSMDBPITRSpec(storages []corev1alpha1.InstanceBackupStorage) (psmdbv1.
 // supports count-based retention, so time-based retention is rejected. Each
 // schedule's .parameters (type, compression, volumeSnapshotClass) are applied
 // onto the task; unset fields leave the operator's defaults.
-func buildPSMDBTasks(storages []corev1alpha1.InstanceBackupStorage) ([]psmdbv1.BackupTaskSpec, error) {
+func buildPSMDBTasks(storages []oecorev1.InstanceBackupStorage) ([]psmdbv1.BackupTaskSpec, error) {
 	var out []psmdbv1.BackupTaskSpec
 	for _, st := range storages {
 		for _, s := range st.Schedules {
@@ -568,8 +568,8 @@ func buildPSMDBTasks(storages []corev1alpha1.InstanceBackupStorage) ([]psmdbv1.B
 			}
 			applyBackupParamsToTask(&task, params)
 			if s.Retention != nil {
-				if s.Retention.Type != corev1alpha1.BackupScheduleRetentionTypeCount {
-					return nil, fmt.Errorf("schedule %q: %s retention is not supported by PSMDB, use %s", s.Name, s.Retention.Type, corev1alpha1.BackupScheduleRetentionTypeCount)
+				if s.Retention.Type != oecorev1.BackupScheduleRetentionTypeCount {
+					return nil, fmt.Errorf("schedule %q: %s retention is not supported by PSMDB, use %s", s.Name, s.Retention.Type, oecorev1.BackupScheduleRetentionTypeCount)
 				}
 				task.Retention = &psmdbv1.BackupTaskSpecRetention{
 					Type:              psmdbv1.BackupTaskSpecRetentionTypeCount,
@@ -588,7 +588,7 @@ func buildPSMDBTasks(storages []corev1alpha1.InstanceBackupStorage) ([]psmdbv1.B
 // runtime to create it (idempotently). For on-demand backups (no task
 // annotation) and for operator backups whose parent Instance is missing or
 // owned by a different provider, Mirror returns nil to skip.
-func (p *PSMDBProvider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1alpha1.Backup, error) {
+func (p *PSMDBProvider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1.Backup, error) {
 	ub, ok := obj.(*psmdbv1.PerconaServerMongoDBBackup)
 	if !ok {
 		return nil, nil
@@ -598,7 +598,7 @@ func (p *PSMDBProvider) Mirror(ctx context.Context, c client.Client, obj client.
 		// On-demand backups originate from a Backup CR; no mirroring needed.
 		return nil, nil
 	}
-	instance := &corev1alpha1.Instance{}
+	instance := &oecorev1.Instance{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: ub.Namespace, Name: ub.Spec.ClusterName}, instance); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil
@@ -611,18 +611,18 @@ func (p *PSMDBProvider) Mirror(ctx context.Context, c client.Client, obj client.
 	if instance.Spec.Backup == nil || instance.Spec.Backup.ClassRef.Name == "" {
 		return nil, nil
 	}
-	return &backupv1alpha1.Backup{
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      ub.Name,
 			Namespace: ub.Namespace,
 		},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
-				InstanceRef: &commonv1alpha1.ObjectRef{Name: ub.Spec.ClusterName},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
+				InstanceRef: &commonv1.ObjectRef{Name: ub.Spec.ClusterName},
 			},
-			ClassRef:     commonv1alpha1.ObjectRef{Name: instance.Spec.Backup.ClassRef.Name},
-			StorageRef:   commonv1alpha1.ObjectRef{Name: ub.Spec.StorageName},
+			ClassRef:     commonv1.ObjectRef{Name: instance.Spec.Backup.ClassRef.Name},
+			StorageRef:   commonv1.ObjectRef{Name: ub.Spec.StorageName},
 			ScheduleName: taskName,
 		},
 	}, nil
@@ -638,7 +638,7 @@ func (p *PSMDBProvider) OperatorBackupType() client.Object {
 // preferred because PSMDB requires PITR to write to the main storage. When no
 // storage has PITR enabled the first entry in the slice is used as the
 // fallback. An empty slice returns "".
-func selectMainStorageName(storages []corev1alpha1.InstanceBackupStorage) string {
+func selectMainStorageName(storages []oecorev1.InstanceBackupStorage) string {
 	for _, s := range storages {
 		if s.PITR != nil && s.PITR.Enabled {
 			return s.StorageRef.Name
@@ -692,7 +692,7 @@ func buildPSMDBStorages(
 // psmdbStorage renders an s3 BackupStorage as a PBM storage writing under
 // prefix in its bucket. Amazon S3 uses PBM's s3 type; S3-compatible stores,
 // and a custom CA which the s3 type cannot carry, use its minio type.
-func psmdbStorage(c *controller.Context, bs *backupv1alpha1.BackupStorage, prefix string) (psmdbv1.BackupStorageSpec, error) {
+func psmdbStorage(c *controller.Context, bs *backupv1.BackupStorage, prefix string) (psmdbv1.BackupStorageSpec, error) {
 	s3, _, err := openeverestcompat.BackupStorageS3(c, bs)
 	if err != nil {
 		return psmdbv1.BackupStorageSpec{}, err
@@ -758,7 +758,7 @@ func psmdbStorage(c *controller.Context, bs *backupv1alpha1.BackupStorage, prefi
 //
 // A finished Backup whose operator backup has disappeared is never
 // recreated; the Backup CR is deleted instead.
-func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	params, exec, err := parseBackupParameters(c, backup)
 	if err != nil {
 		return controller.BackupExecutionStatus{}, err
@@ -771,7 +771,7 @@ func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1
 	if err := c.Get(psmdb, c.Name()); err != nil {
 		if apierrors.IsNotFound(err) {
 			return controller.BackupExecutionStatus{
-				State:   backupv1alpha1.BackupStatePending,
+				State:   backupv1.BackupStatePending,
 				Message: "Waiting for PerconaServerMongoDB cluster to exist",
 			}, nil
 		}
@@ -783,7 +783,7 @@ func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1
 	// at a storage the cluster doesn't know about.
 	if _, ok := psmdb.Spec.Backup.Storages[backup.Spec.StorageRef.Name]; !ok {
 		return controller.BackupExecutionStatus{
-			State:   backupv1alpha1.BackupStatePending,
+			State:   backupv1.BackupStatePending,
 			Message: fmt.Sprintf("Waiting for storage %q to be registered on PSMDB cluster", backup.Spec.StorageRef.Name),
 		}, nil
 	}
@@ -802,7 +802,7 @@ func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1
 		// Already finished and now gone: do not recreate it, delete the
 		// Backup CR instead of reporting it as if it never ran.
 		if backup.Status.OperatorBackupRef != nil &&
-			(backup.Status.State == backupv1alpha1.BackupStateSucceeded || backup.Status.State == backupv1alpha1.BackupStateFailed) {
+			(backup.Status.State == backupv1.BackupStateSucceeded || backup.Status.State == backupv1.BackupStateFailed) {
 			if derr := c.Delete(backup); derr != nil {
 				return controller.BackupExecutionStatus{}, fmt.Errorf("delete pruned Backup: %w", derr)
 			}
@@ -820,7 +820,7 @@ func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1
 		// deadlock. Request the backup only once the cluster has rolled out.
 		if !psmdbRolledOut(psmdb) {
 			return controller.BackupExecutionStatus{
-				State:   backupv1alpha1.BackupStatePending,
+				State:   backupv1.BackupStatePending,
 				Message: "Waiting for the PerconaServerMongoDB cluster to apply its latest configuration",
 			}, nil
 		}
@@ -837,7 +837,7 @@ func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1
 	}
 
 	exec = controller.BackupExecutionStatus{
-		OperatorBackupRef: &commonv1alpha1.TypedObjectRef{
+		OperatorBackupRef: &commonv1.TypedObjectRef{
 			Group: psmdbv1.SchemeGroupVersion.Group,
 			Kind:  "PerconaServerMongoDBBackup",
 			Name:  psmdbBackup.Name,
@@ -846,15 +846,15 @@ func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1
 	}
 	switch psmdbBackup.Status.State {
 	case psmdbv1.BackupStateReady:
-		exec.State = backupv1alpha1.BackupStateSucceeded
+		exec.State = backupv1.BackupStateSucceeded
 		exec.CompletedAt = psmdbBackup.Status.CompletedAt
 	case psmdbv1.BackupStateError:
-		exec.State = backupv1alpha1.BackupStateFailed
+		exec.State = backupv1.BackupStateFailed
 		exec.Message = psmdbBackup.Status.Error
 	case psmdbv1.BackupStateRequested, psmdbv1.BackupStateRunning, psmdbv1.BackupStateWaiting:
-		exec.State = backupv1alpha1.BackupStateRunning
+		exec.State = backupv1.BackupStateRunning
 	default:
-		exec.State = backupv1alpha1.BackupStatePending
+		exec.State = backupv1.BackupStatePending
 	}
 	return exec, nil
 }
@@ -881,7 +881,7 @@ func psmdbRolledOut(psmdb *psmdbv1.PerconaServerMongoDB) bool {
 //     belongs to a different PSMDB CR. The PSMDB operator cannot resolve it
 //     by name on this cluster, so we copy its .status into
 //     .spec.backupSource, which records where the source wrote it.
-func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
 	if finished, err := finishedRestoreStatus(c, restore); err != nil {
 		return controller.RestoreExecutionStatus{}, err
 	} else if finished != nil {
@@ -910,10 +910,10 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 	var sourceOpBackup *psmdbv1.PerconaServerMongoDBBackup
 	var crossCluster bool
 
-	external := sourceBackup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal
+	external := sourceBackup.Spec.Origin.Type == backupv1.BackupOriginTypeExternal
 
 	switch sourceBackup.Spec.Origin.Type {
-	case backupv1alpha1.BackupOriginTypeExternal:
+	case backupv1.BackupOriginTypeExternal:
 		// External backups reference data already sitting in a BackupStorage;
 		// there is no PerconaServerMongoDBBackup to resolve by name.
 		// Build the restore's BackupSource directly from the storage
@@ -932,7 +932,7 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 			return exec, err
 		}
 
-	case backupv1alpha1.BackupOriginTypeInstance:
+	case backupv1.BackupOriginTypeInstance:
 		// Detect cross-cluster restores. When the source Backup was produced by a
 		// different live Instance, fetch its PerconaServerMongoDBBackup so we can copy
 		// the destination/storage spec into Spec.BackupSource.
@@ -943,7 +943,7 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 			if err := c.Get(sourceOpBackup, operatorBackupName); err != nil {
 				if apierrors.IsNotFound(err) {
 					return controller.RestoreExecutionStatus{
-						State:   backupv1alpha1.RestoreStatePending,
+						State:   backupv1.RestoreStatePending,
 						Message: fmt.Sprintf("waiting for source PerconaServerMongoDBBackup %q", operatorBackupName),
 					}, nil
 				}
@@ -951,7 +951,7 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 			}
 			if sourceOpBackup.Status.Destination == "" {
 				return controller.RestoreExecutionStatus{
-					State:   backupv1alpha1.RestoreStatePending,
+					State:   backupv1.RestoreStatePending,
 					Message: fmt.Sprintf("source PerconaServerMongoDBBackup %q has no destination yet", operatorBackupName),
 				}, nil
 			}
@@ -1020,7 +1020,7 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 	}
 
 	out := controller.RestoreExecutionStatus{
-		OperatorRestoreRef: &commonv1alpha1.TypedObjectRef{
+		OperatorRestoreRef: &commonv1.TypedObjectRef{
 			Group: psmdbv1.SchemeGroupVersion.Group,
 			Kind:  "PerconaServerMongoDBRestore",
 			Name:  psmdbRestore.Name,
@@ -1032,15 +1032,15 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 	}
 	switch psmdbRestore.Status.State {
 	case psmdbv1.RestoreStateReady:
-		out.State = backupv1alpha1.RestoreStateSucceeded
+		out.State = backupv1.RestoreStateSucceeded
 		out.CompletedAt = psmdbRestore.Status.CompletedAt
 	case psmdbv1.RestoreStateError:
-		out.State = backupv1alpha1.RestoreStateFailed
+		out.State = backupv1.RestoreStateFailed
 		out.Message = psmdbRestore.Status.Error
 	case psmdbv1.RestoreStateRequested, psmdbv1.RestoreStateRunning, psmdbv1.RestoreStateWaiting:
-		out.State = backupv1alpha1.RestoreStateRunning
+		out.State = backupv1.RestoreStateRunning
 	default:
-		out.State = backupv1alpha1.RestoreStatePending
+		out.State = backupv1.RestoreStatePending
 	}
 	return out, nil
 }
@@ -1061,7 +1061,7 @@ func (p *PSMDBProvider) SyncRestore(c *controller.Context, restore *backupv1alph
 // is gone.
 func recreateRestoreAfterMissedResync(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	psmdbRestore *psmdbv1.PerconaServerMongoDBRestore,
 ) (controller.RestoreExecutionStatus, bool, error) {
 	if psmdbRestore.Status.State != psmdbv1.RestoreStateError || !missedBackupMetaResync(psmdbRestore.Status.Error) {
@@ -1091,7 +1091,7 @@ func recreateRestoreAfterMissedResync(
 		}
 	}
 	return controller.RestoreExecutionStatus{
-		State: backupv1alpha1.RestoreStatePending,
+		State: backupv1.RestoreStatePending,
 		Message: "Recreating the restore after the operator missed a PBM storage resync " +
 			"that already loaded the backup metadata",
 	}, true, nil
@@ -1130,12 +1130,12 @@ func applyRestoreParams(dst *psmdbv1.PerconaServerMongoDBRestoreSpec, params per
 // descriptor is rendered from the storage like an Instance's storages are.
 func buildExternalBackupSource(
 	c *controller.Context,
-	sourceBackup *backupv1alpha1.Backup,
+	sourceBackup *backupv1.Backup,
 ) (*psmdbv1.PerconaServerMongoDBBackupStatus, controller.RestoreExecutionStatus, error) {
 	external := sourceBackup.Spec.Origin.External
 	if external == nil || external.Path == "" {
 		return nil, controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "External source Backup is missing origin.external.path",
 		}, nil
 	}
@@ -1144,7 +1144,7 @@ func buildExternalBackupSource(
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, controller.RestoreExecutionStatus{
-				State:   backupv1alpha1.RestoreStatePending,
+				State:   backupv1.RestoreStatePending,
 				Message: fmt.Sprintf("Waiting for BackupStorage %q", sourceBackup.Spec.StorageRef.Name),
 			}, nil
 		}
@@ -1160,14 +1160,14 @@ func buildExternalBackupSource(
 		switch {
 		case apierrors.IsNotFound(err):
 			return nil, controller.RestoreExecutionStatus{
-				State:   backupv1alpha1.RestoreStatePending,
+				State:   backupv1.RestoreStatePending,
 				Message: fmt.Sprintf("Waiting for BackupStorage %q: %v", bs.Name, err),
 			}, nil
 		case errors.As(err, &apiErr):
 			return nil, controller.RestoreExecutionStatus{}, fmt.Errorf("render BackupStorage %q: %w", bs.Name, err)
 		}
 		return nil, controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: fmt.Sprintf("BackupStorage %q cannot be used: %v", bs.Name, err),
 		}, nil
 	}
@@ -1187,7 +1187,7 @@ func buildExternalBackupSource(
 // externalBackupObjectPrefix is the object key of an external backup and the
 // directory PBM lists to find it. The last path segment is the backup name,
 // not part of the storage prefix.
-func externalBackupObjectPrefix(bs *backupv1alpha1.BackupStorage, objectPath string) (key, prefix string) {
+func externalBackupObjectPrefix(bs *backupv1.BackupStorage, objectPath string) (key, prefix string) {
 	key = path.Join(bs.Spec.Location.ObjectStore.Prefix, strings.Trim(objectPath, "/"))
 	prefix = key
 	if slash := strings.LastIndex(key, "/"); slash >= 0 {
@@ -1206,13 +1206,13 @@ func externalBackupObjectPrefix(bs *backupv1alpha1.BackupStorage, objectPath str
 // restore before then, or the operator fails it first.
 func resyncExternalBackup(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	source *psmdbv1.PerconaServerMongoDBBackupStatus,
 ) (controller.RestoreExecutionStatus, bool, error) {
 	spec, ok := backupStorageFromSource(source)
 	if !ok {
 		return controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "External backup source has no S3 or Minio storage",
 		}, true, nil
 	}
@@ -1226,7 +1226,7 @@ func resyncExternalBackup(
 	if err := c.Get(psmdb, c.Name()); err != nil {
 		if apierrors.IsNotFound(err) {
 			return controller.RestoreExecutionStatus{
-				State:   backupv1alpha1.RestoreStatePending,
+				State:   backupv1.RestoreStatePending,
 				Message: "Waiting for PerconaServerMongoDB cluster to exist",
 			}, true, nil
 		}
@@ -1234,7 +1234,7 @@ func resyncExternalBackup(
 	}
 
 	waiting := controller.RestoreExecutionStatus{
-		State:   backupv1alpha1.RestoreStatePending,
+		State:   backupv1.RestoreStatePending,
 		Message: "Waiting for PBM to resync backup metadata",
 	}
 	requestedAt, pending := externalResyncRequestedAt(restore.Annotations[externalBackupResyncAnnotation])
@@ -1305,7 +1305,7 @@ func clearClusterAnnotation(c *controller.Context, psmdb *psmdbv1.PerconaServerM
 	return nil
 }
 
-func setExternalResyncAnnotation(c *controller.Context, restore *backupv1alpha1.Restore, value string) error {
+func setExternalResyncAnnotation(c *controller.Context, restore *backupv1.Restore, value string) error {
 	if restore.Annotations == nil {
 		restore.Annotations = map[string]string{}
 	}
@@ -1367,7 +1367,7 @@ func backupPrefixCovered(storages map[string]psmdbv1.BackupStorageSpec, prefix s
 // Backup a Restore of this Instance reads, so the next cluster apply keeps the
 // prefix a resync has to list.
 func externalRestoreStorages(c *controller.Context) (map[string]psmdbv1.BackupStorageSpec, error) {
-	list := &backupv1alpha1.RestoreList{}
+	list := &backupv1.RestoreList{}
 	if err := c.List(list, client.InNamespace(c.Namespace())); err != nil {
 		return nil, fmt.Errorf("list restores: %w", err)
 	}
@@ -1378,17 +1378,17 @@ func externalRestoreStorages(c *controller.Context) (map[string]psmdbv1.BackupSt
 			continue
 		}
 		ref := restore.Spec.DataSource.Backup
-		if restore.Spec.DataSource.Type != backupv1alpha1.DataSourceTypeBackup || ref == nil || ref.BackupRef.Name == "" {
+		if restore.Spec.DataSource.Type != backupv1.DataSourceTypeBackup || ref == nil || ref.BackupRef.Name == "" {
 			continue
 		}
-		backup := &backupv1alpha1.Backup{}
+		backup := &backupv1.Backup{}
 		if err := c.Get(backup, ref.BackupRef.Name); err != nil {
 			if apierrors.IsNotFound(err) {
 				continue
 			}
 			return nil, fmt.Errorf("get backup %q: %w", ref.BackupRef.Name, err)
 		}
-		if backup.Spec.Origin.Type != backupv1alpha1.BackupOriginTypeExternal || backup.Spec.Origin.External == nil {
+		if backup.Spec.Origin.Type != backupv1.BackupOriginTypeExternal || backup.Spec.Origin.External == nil {
 			continue
 		}
 		bs, err := c.BackupStorage(backup.Spec.StorageRef.Name)
@@ -1415,9 +1415,9 @@ func externalRestoreStorages(c *controller.Context) (map[string]psmdbv1.BackupSt
 // Every Restore is synced again when the provider restarts. One that was refused
 // before anything ran would otherwise run once its source becomes usable, and
 // roll back data written since.
-func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restore) (*controller.RestoreExecutionStatus, error) {
+func finishedRestoreStatus(c *controller.Context, restore *backupv1.Restore) (*controller.RestoreExecutionStatus, error) {
 	switch restore.Status.State {
-	case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+	case backupv1.RestoreStateSucceeded, backupv1.RestoreStateFailed:
 	default:
 		return nil, nil
 	}
@@ -1439,17 +1439,17 @@ func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restor
 // should surface the returned status verbatim.
 func resolveRestoreSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
-) (*backupv1alpha1.Backup, *psmdbv1.PITRestoreSpec, controller.RestoreExecutionStatus, error) {
+	restore *backupv1.Restore,
+) (*backupv1.Backup, *psmdbv1.PITRestoreSpec, controller.RestoreExecutionStatus, error) {
 	switch restore.Spec.DataSource.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		backup, exec, err := resolveBackupSource(c, restore)
 		return backup, nil, exec, err
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		return resolvePointInTimeSource(c, restore)
 	default:
 		return nil, nil, controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: fmt.Sprintf("Unsupported dataSource type %q", restore.Spec.DataSource.Type),
 		}, nil
 	}
@@ -1459,28 +1459,28 @@ func resolveRestoreSource(
 // Backup mirrors an operator backup of the same name.
 func resolveBackupSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
-) (*backupv1alpha1.Backup, controller.RestoreExecutionStatus, error) {
+	restore *backupv1.Restore,
+) (*backupv1.Backup, controller.RestoreExecutionStatus, error) {
 	ref := restore.Spec.DataSource.Backup
 	if ref == nil || ref.BackupRef.Name == "" {
 		return nil, controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "Restore dataSource.backup.backupRef.name is required",
 		}, nil
 	}
-	backup := &backupv1alpha1.Backup{}
+	backup := &backupv1.Backup{}
 	if err := c.Get(backup, ref.BackupRef.Name); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, controller.RestoreExecutionStatus{
-				State:   backupv1alpha1.RestoreStatePending,
+				State:   backupv1.RestoreStatePending,
 				Message: "Waiting for source Backup",
 			}, nil
 		}
 		return nil, controller.RestoreExecutionStatus{}, fmt.Errorf("get source Backup: %w", err)
 	}
-	if backup.Status.State == backupv1alpha1.BackupStateFailed {
+	if backup.Status.State == backupv1.BackupStateFailed {
 		return nil, controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "Source Backup failed; cannot restore",
 		}, nil
 	}
@@ -1495,20 +1495,20 @@ func resolveBackupSource(
 // the stream that completed at or before the target.
 func resolvePointInTimeSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
-) (*backupv1alpha1.Backup, *psmdbv1.PITRestoreSpec, controller.RestoreExecutionStatus, error) {
+	restore *backupv1.Restore,
+) (*backupv1.Backup, *psmdbv1.PITRestoreSpec, controller.RestoreExecutionStatus, error) {
 	pitr := restore.Spec.DataSource.PointInTime
 	if pitr == nil {
 		return nil, nil, controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "Restore dataSource.pointInTime is required when type is \"PointInTime\"",
 		}, nil
 	}
 	// A schema rule already enforces this; repeated for paths that bypass
 	// admission.
-	if pitr.RecoveryTarget == backupv1alpha1.RecoveryTargetDate && pitr.Date == nil {
+	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate && pitr.Date == nil {
 		return nil, nil, controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: "Restore dataSource.pointInTime.date is required when recoveryTarget is \"date\"",
 		}, nil
 	}
@@ -1541,24 +1541,24 @@ func resolvePointInTimeSource(
 func selectPITRBaseBackup(
 	c *controller.Context,
 	namespace, instanceName, storageName string,
-	pitr *backupv1alpha1.DataSourcePointInTime,
-) (*backupv1alpha1.Backup, *controller.RestoreExecutionStatus) {
-	list := &backupv1alpha1.BackupList{}
+	pitr *backupv1.DataSourcePointInTime,
+) (*backupv1.Backup, *controller.RestoreExecutionStatus) {
+	list := &backupv1.BackupList{}
 	if err := c.Client().List(c.Context(), list,
 		client.InNamespace(namespace),
 		client.MatchingFields{controller.IndexBackupInstanceName: instanceName},
 	); err != nil {
 		return nil, &controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStatePending,
+			State:   backupv1.RestoreStatePending,
 			Message: fmt.Sprintf("Listing backups for instance %q: %v", instanceName, err),
 		}
 	}
 
-	var best *backupv1alpha1.Backup
+	var best *backupv1.Backup
 	for i := range list.Items {
 		b := &list.Items[i]
 		if b.Spec.StorageRef.Name != storageName ||
-			b.Status.State != backupv1alpha1.BackupStateSucceeded ||
+			b.Status.State != backupv1.BackupStateSucceeded ||
 			b.Status.CompletedAt == nil {
 			continue
 		}
@@ -1580,7 +1580,7 @@ func selectPITRBaseBackup(
 		// it. Pending here never ends (for example a target in the gap between
 		// an adopted cluster's v1 backups and v2's first full backup).
 		return nil, &controller.RestoreExecutionStatus{
-			State:   backupv1alpha1.RestoreStateFailed,
+			State:   backupv1.RestoreStateFailed,
 			Message: msg,
 		}
 	}
@@ -1601,7 +1601,7 @@ func selectPITRBaseBackup(
 //
 // In both cases CleanupBackup returns done=true only once the
 // PerconaServerMongoDBBackup has fully gone away.
-func (p *PSMDBProvider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.Backup) (bool, error) {
+func (p *PSMDBProvider) CleanupBackup(c *controller.Context, backup *backupv1.Backup) (bool, error) {
 	psmdbBackup := &psmdbv1.PerconaServerMongoDBBackup{}
 	err := c.Get(psmdbBackup, backup.Name)
 	if apierrors.IsNotFound(err) {
@@ -1611,7 +1611,7 @@ func (p *PSMDBProvider) CleanupBackup(c *controller.Context, backup *backupv1alp
 		return false, fmt.Errorf("get PSMDB backup for cleanup: %w", err)
 	}
 
-	if backup.Spec.DeletionPolicy == backupv1alpha1.BackupDeletionPolicyRetain {
+	if backup.Spec.DeletionPolicy == backupv1.BackupDeletionPolicyRetain {
 		// Strip the storage-protection finalizer BEFORE deletion so the
 		// PSMDB operator skips its delete-backup hook and the underlying
 		// S3 object is preserved.
@@ -1636,7 +1636,7 @@ func (p *PSMDBProvider) CleanupBackup(c *controller.Context, backup *backupv1alp
 // CleanupRestore deletes the PerconaServerMongoDBRestore. The restore CR is
 // run-to-completion and carries no protective finalizer, so a single delete
 // is sufficient.
-func (p *PSMDBProvider) CleanupRestore(c *controller.Context, restore *backupv1alpha1.Restore) (bool, error) {
+func (p *PSMDBProvider) CleanupRestore(c *controller.Context, restore *backupv1.Restore) (bool, error) {
 	psmdbRestore := &psmdbv1.PerconaServerMongoDBRestore{}
 	err := c.Get(psmdbRestore, restore.Name)
 	if apierrors.IsNotFound(err) {
@@ -1657,7 +1657,7 @@ func (p *PSMDBProvider) CleanupRestore(c *controller.Context, restore *backupv1a
 // Instance it targets, so the Instance's status tracks the restore's lifecycle.
 func enqueueRestoreInstance() func(ctx context.Context, obj client.Object) []reconcile.Request {
 	return func(_ context.Context, obj client.Object) []reconcile.Request {
-		r, ok := obj.(*backupv1alpha1.Restore)
+		r, ok := obj.(*backupv1.Restore)
 		if !ok || r.Spec.InstanceRef.Name == "" {
 			return nil
 		}

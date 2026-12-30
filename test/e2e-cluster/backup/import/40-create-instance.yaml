@@ -23,7 +23,7 @@ data:
   MONGODB_USER_ADMIN_PASSWORD: RlNGYmlKV2tSbU1NYzhTc3dF
   MONGODB_USER_ADMIN_USER: dXNlckFkbWlu
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: psmdb-import-test

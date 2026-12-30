@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -38,17 +38,17 @@ import (
 func shardedContext(t *testing.T, configServerStorageClass *string, objs ...client.Object) *controller.Context {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"},
-		Spec: corev1alpha1.InstanceSpec{
-			Topology: &corev1alpha1.TopologySpec{Type: "sharded"},
-			Components: map[string]corev1alpha1.ComponentSpec{
+		Spec: oecorev1.InstanceSpec{
+			Topology: &oecorev1.TopologySpec{Type: "sharded"},
+			Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentConfigServer: {
 					Replicas: pointer.ToInt32(3),
-					Storage: &corev1alpha1.Storage{
+					Storage: &oecorev1.Storage{
 						Size:         resource.MustParse("10Gi"),
 						StorageClass: configServerStorageClass,
 					},
@@ -95,7 +95,7 @@ func TestConfigureExpose(t *testing.T) {
 
 	t.Run("service type and annotations are passed through", func(t *testing.T) {
 		t.Parallel()
-		ex := configureExpose(&corev1alpha1.Service{
+		ex := configureExpose(&oecorev1.Service{
 			Type:        corev1.ServiceTypeNodePort,
 			Annotations: map[string]string{"foo": "bar"},
 		})
@@ -107,9 +107,9 @@ func TestConfigureExpose(t *testing.T) {
 
 	t.Run("LoadBalancer source ranges are normalized", func(t *testing.T) {
 		t.Parallel()
-		ex := configureExpose(&corev1alpha1.Service{
+		ex := configureExpose(&oecorev1.Service{
 			Type:                     corev1.ServiceTypeLoadBalancer,
-			LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
+			LoadBalancerSourceRanges: oecorev1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
 		})
 
 		assert.Equal(t, corev1.ServiceTypeLoadBalancer, ex.ExposeType)
@@ -118,9 +118,9 @@ func TestConfigureExpose(t *testing.T) {
 
 	t.Run("source ranges are ignored unless LoadBalancer", func(t *testing.T) {
 		t.Parallel()
-		ex := configureExpose(&corev1alpha1.Service{
+		ex := configureExpose(&oecorev1.Service{
 			Type:                     corev1.ServiceTypeClusterIP,
-			LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8"},
+			LoadBalancerSourceRanges: oecorev1.SourceRanges{"10.0.0.0/8"},
 		})
 
 		assert.Equal(t, corev1.ServiceTypeClusterIP, ex.ExposeType)
@@ -130,17 +130,17 @@ func TestConfigureExpose(t *testing.T) {
 
 // replicaSetContext builds a replicaSet-topology Context with the given
 // engine component, for exercising configureReplsets in isolation.
-func replicaSetContext(t *testing.T, engine corev1alpha1.ComponentSpec) *controller.Context {
+func replicaSetContext(t *testing.T, engine oecorev1.ComponentSpec) *controller.Context {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"},
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: engine,
 			},
 		},
@@ -154,9 +154,9 @@ func TestConfigureReplsetsExpose(t *testing.T) {
 
 	t.Run("replicaSet topology exposes the engine", func(t *testing.T) {
 		t.Parallel()
-		c := replicaSetContext(t, corev1alpha1.ComponentSpec{
+		c := replicaSetContext(t, oecorev1.ComponentSpec{
 			Replicas: pointer.ToInt32(3),
-			Service:  &corev1alpha1.Service{Type: corev1.ServiceTypeLoadBalancer},
+			Service:  &oecorev1.Service{Type: corev1.ServiceTypeLoadBalancer},
 		})
 
 		replsets, err := configureReplsets(c)
@@ -170,9 +170,9 @@ func TestConfigureReplsetsExpose(t *testing.T) {
 	t.Run("sharded topology never exposes shard replsets", func(t *testing.T) {
 		t.Parallel()
 		c := shardedContext(t, nil)
-		c.Instance().Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{
+		c.Instance().Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{
 			Replicas: pointer.ToInt32(3),
-			Service:  &corev1alpha1.Service{Type: corev1.ServiceTypeLoadBalancer},
+			Service:  &oecorev1.Service{Type: corev1.ServiceTypeLoadBalancer},
 		}
 
 		replsets, err := configureReplsets(c)

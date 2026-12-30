@@ -48,7 +48,7 @@ spec:
       try:
         - assert:
             resource:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               metadata:
                 name: psmdb-tls
@@ -91,13 +91,13 @@ spec:
                 kubectl -n $NAMESPACE patch psmdb/$p -p '{"metadata":{"finalizers":null}}' --type merge
               done
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: psmdb-tls
             for:
               deletion: {}
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: psmdb-tls-issuer
             for:

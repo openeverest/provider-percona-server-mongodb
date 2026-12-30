@@ -31,7 +31,7 @@ spec:
       finally:
         - delete:
             ref:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               name: psmdb-6-0-series
 
@@ -45,7 +45,7 @@ spec:
       finally:
         - delete:
             ref:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               name: psmdb-7-0-series
 
@@ -59,7 +59,7 @@ spec:
       finally:
         - delete:
             ref:
-              apiVersion: core.openeverest.io/v1alpha1
+              apiVersion: core.openeverest.io/v1
               kind: Instance
               name: psmdb-8-0-series
 

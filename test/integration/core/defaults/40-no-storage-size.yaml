@@ -1,5 +1,5 @@
 # A sharded Instance that sets no storage size: OpenEverest picks none.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-psmdb-no-size

@@ -21,14 +21,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func TestPMMAdminParamsLabelTheInstance(t *testing.T) {
 	t.Parallel()
 
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"}}
 	c := controller.NewContext(context.Background(), nil, in, "psmdb")
 
 	assert.Equal(t,

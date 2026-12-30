@@ -24,19 +24,19 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 
 	"github.com/openeverest/provider-percona-server-mongodb/definition"
 )
 
-func instanceWithVPAParameters(t *testing.T, params definition.VPAParameters) *corev1alpha1.Instance {
+func instanceWithVPAParameters(t *testing.T, params definition.VPAParameters) *oecorev1.Instance {
 	t.Helper()
 
 	raw, err := json.Marshal(definition.Parameters{VPA: &params})
 	require.NoError(t, err)
 
-	return &corev1alpha1.Instance{
-		Spec: corev1alpha1.InstanceSpec{
+	return &oecorev1.Instance{
+		Spec: oecorev1.InstanceSpec{
 			Parameters: &runtime.RawExtension{Raw: raw},
 		},
 	}
@@ -48,7 +48,7 @@ func TestInstanceVPASpec(t *testing.T) {
 	t.Run("unset parameters disable VPA", func(t *testing.T) {
 		t.Parallel()
 
-		spec, err := instanceVPASpec(&corev1alpha1.Instance{})
+		spec, err := instanceVPASpec(&oecorev1.Instance{})
 
 		require.NoError(t, err)
 		assert.Nil(t, spec)
@@ -104,8 +104,8 @@ func TestInstanceVPASpec(t *testing.T) {
 	t.Run("invalid parameters remain an explicit error", func(t *testing.T) {
 		t.Parallel()
 
-		in := &corev1alpha1.Instance{
-			Spec: corev1alpha1.InstanceSpec{
+		in := &oecorev1.Instance{
+			Spec: oecorev1.InstanceSpec{
 				Parameters: &runtime.RawExtension{Raw: []byte(`{"vpa":`)},
 			},
 		}

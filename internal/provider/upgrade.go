@@ -23,7 +23,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -49,7 +49,7 @@ var _ controller.UpgradeProvider = (*PSMDBProvider)(nil)
 // (bounded deferral): a held convergence restart may be deferred indefinitely
 // on the current operator, but not across upgrades that would leave the
 // engine CR unmanageable.
-func (p *PSMDBProvider) CheckUpgrade(h *controller.HookContext, _ *corev1alpha1.ProviderSpec, instances []corev1alpha1.Instance) []controller.UpgradeIssue {
+func (p *PSMDBProvider) CheckUpgrade(h *controller.HookContext, _ *oecorev1.ProviderSpec, instances []oecorev1.Instance) []controller.UpgradeIssue {
 	targetRaw := os.Getenv(targetOperatorVersionEnv)
 	if targetRaw == "" {
 		// CheckUpgrade only runs from the hook, whose Job template sets the
@@ -82,7 +82,7 @@ func (p *PSMDBProvider) CheckUpgrade(h *controller.HookContext, _ *corev1alpha1.
 	return issues
 }
 
-func (p *PSMDBProvider) checkInstanceSkew(h *controller.HookContext, in *corev1alpha1.Instance, targetVer *goversion.Version) *controller.UpgradeIssue {
+func (p *PSMDBProvider) checkInstanceSkew(h *controller.HookContext, in *oecorev1.Instance, targetVer *goversion.Version) *controller.UpgradeIssue {
 	issue := &controller.UpgradeIssue{
 		InstanceName: in.Name,
 		Namespace:    in.Namespace,

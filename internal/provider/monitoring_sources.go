@@ -26,8 +26,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -55,7 +55,7 @@ func (p *PSMDBProvider) MonitoringIntegrations() []string {
 // sidecar and the provider publishes one endpoint per component. While the
 // monitor credential is published, the serving mongod components also get a
 // connection endpoint.
-func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.MonitoringSources, error) {
+func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*oecorev1.MonitoringSources, error) {
 	psmdb, err := liveEngine(c)
 	if err != nil {
 		return nil, err
@@ -69,13 +69,13 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 		components = append(components, common.ComponentHidden)
 	}
 
-	s := &corev1alpha1.MonitoringSources{}
+	s := &oecorev1.MonitoringSources{}
 	for _, component := range components {
 		types := componentLogTypes(psmdb, component)
 		if len(types) == 0 {
 			continue
 		}
-		s.Logs = append(s.Logs, corev1alpha1.LogStream{
+		s.Logs = append(s.Logs, oecorev1.LogStream{
 			Component: component,
 			Kind:      "mongodb",
 			PodSelector: map[string]string{
@@ -84,7 +84,7 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 			},
 			Container: logContainer(component),
 			Types:     types,
-			Format:    corev1alpha1.LogFormatJSON,
+			Format:    oecorev1.LogFormatJSON,
 		})
 	}
 	published, err := monitorCredentialPublished(c)
@@ -92,9 +92,9 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 		return nil, err
 	}
 	if published {
-		s.Credentials = []corev1alpha1.MonitoringCredential{{
-			Profile:   corev1alpha1.CredentialProfileMonitor,
-			SecretRef: commonv1alpha1.SecretRef{Name: monitorSecretName(c)},
+		s.Credentials = []oecorev1.MonitoringCredential{{
+			Profile:   oecorev1.CredentialProfileMonitor,
+			SecretRef: commonv1.SecretRef{Name: monitorSecretName(c)},
 		}}
 		s.Connections = connectionSources(c, psmdb, components)
 	}
@@ -102,7 +102,7 @@ func (p *PSMDBProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.
 		return s, nil
 	}
 	for _, component := range components {
-		s.Metrics = append(s.Metrics, corev1alpha1.MetricsEndpoint{
+		s.Metrics = append(s.Metrics, oecorev1.MetricsEndpoint{
 			Component: component,
 			Kind:      "mongodb",
 			PodSelector: map[string]string{

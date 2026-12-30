@@ -1,5 +1,5 @@
 # The same binding is Accepted again and the provider reports it Configured.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
@@ -20,7 +20,7 @@ spec:
     serverHost: pmm-it.example.com
     image: percona/pmm-client:3.8.0
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: psmdb-bindings

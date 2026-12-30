@@ -31,8 +31,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -61,7 +61,7 @@ const (
 // reasonNoPrimary is one of them too.
 const (
 	reasonPaused                  = "Paused"
-	reasonRestoring               = corev1alpha1.ConditionRestoring
+	reasonRestoring               = oecorev1.ConditionRestoring
 	reasonNoShardJoined           = "NoShardJoined"
 	reasonNoMongosReady           = "NoMongosReady"
 	reasonMemberStatesNotReported = "MemberStatesNotReported"
@@ -99,7 +99,7 @@ var transientUpstreamErrors = []struct{ fragment, wait string }{
 var upstreamErrorReasons = []struct{ fragment, reason string }{
 	{"AuthenticationFailed", reasonAuthenticationFailed},
 	{errFragmentNoPrimary, reasonNoPrimary},
-	{"CrashLoopBackOff", corev1alpha1.ReasonCrashLoopBackOff},
+	{"CrashLoopBackOff", oecorev1.ReasonCrashLoopBackOff},
 	{"wrong psmdb options", reasonConfigurationRejected},
 	{"TLS secrets handler", reasonTLSCertificatesNotReady},
 }
@@ -215,7 +215,7 @@ func runningRestore(c *controller.Context) (*restoreInProgress, error) {
 			message = "The instance is being seeded from its data source"
 		}
 		return &restoreInProgress{
-			reason:      corev1alpha1.ReasonSeeding,
+			reason:      oecorev1.ReasonSeeding,
 			message:     message,
 			seeding:     true,
 			loadingData: ds.State == controller.DataSourceStateRestoring,
@@ -227,7 +227,7 @@ func runningRestore(c *controller.Context) (*restoreInProgress, error) {
 		return nil, err
 	}
 	return &restoreInProgress{
-		reason:      corev1alpha1.ConditionRestoring,
+		reason:      oecorev1.ConditionRestoring,
 		message:     fmt.Sprintf("Restore %s is running", name),
 		loadingData: true,
 	}, nil
@@ -236,7 +236,7 @@ func runningRestore(c *controller.Context) (*restoreInProgress, error) {
 // activeRestoreName returns the name of a Restore targeting the Instance that
 // has not reached a terminal state, or "" when there is none.
 func activeRestoreName(c *controller.Context) (string, error) {
-	restores := &backupv1alpha1.RestoreList{}
+	restores := &backupv1.RestoreList{}
 	if err := c.List(restores, client.MatchingFields{controller.IndexRestoreInstanceName: c.Name()}); err != nil {
 		return "", fmt.Errorf("list Restore resources for instance %q: %w", c.Name(), err)
 	}
@@ -248,7 +248,7 @@ func activeRestoreName(c *controller.Context) (string, error) {
 			continue
 		}
 		switch r.Status.State {
-		case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+		case backupv1.RestoreStateSucceeded, backupv1.RestoreStateFailed:
 		default:
 			names = append(names, r.Name)
 		}
@@ -285,7 +285,7 @@ func observe(psmdb *psmdbv1.PerconaServerMongoDB, sets []appsv1.StatefulSet, res
 	}
 
 	if restore != nil {
-		status = status.WithOperation(corev1alpha1.ConditionRestoring, restore.reason, restore.message)
+		status = status.WithOperation(oecorev1.ConditionRestoring, restore.reason, restore.message)
 	}
 
 	status.Message = waitingFor(psmdb, sets, restore)
@@ -299,7 +299,7 @@ func observe(psmdb *psmdbv1.PerconaServerMongoDB, sets []appsv1.StatefulSet, res
 		if version := psmdb.Status.MongoVersion; version != "" {
 			message += fmt.Sprintf(" (the cluster was running version %s)", version)
 		}
-		status = status.WithOperation(corev1alpha1.ConditionUpgrading, reasonRollingOutImage, message)
+		status = status.WithOperation(oecorev1.ConditionUpgrading, reasonRollingOutImage, message)
 	}
 
 	return status
@@ -363,7 +363,7 @@ func upstreamErrorReason(message string) string {
 			return known.reason
 		}
 	}
-	return corev1alpha1.ReasonEngineError
+	return oecorev1.ReasonEngineError
 }
 
 // waitingFor says what keeps the cluster from running what the Instance asks
@@ -498,7 +498,7 @@ func availability(psmdb *psmdbv1.PerconaServerMongoDB, restore *restoreInProgres
 	case psmdb.Spec.Pause, psmdb.Status.State == psmdbv1.AppStatePaused:
 		return controller.Unavailable, reasonPaused, "The cluster is paused"
 	case restore != nil && restore.seeding:
-		return controller.Unavailable, corev1alpha1.ReasonLoadingData, "The instance is being seeded from its data source"
+		return controller.Unavailable, oecorev1.ReasonLoadingData, "The instance is being seeded from its data source"
 	case restore != nil:
 		return controller.Unavailable, reasonRestoring, "A restore is replacing the data"
 	}

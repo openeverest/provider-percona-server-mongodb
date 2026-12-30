@@ -24,7 +24,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
@@ -35,8 +35,8 @@ const metricsTestUsersSecret = "everest-secrets-my-mongo"
 func metricsRequiredContext(t *testing.T) *controller.Context {
 	t.Helper()
 
-	c, _ := bindingContext(t, []corev1alpha1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
-		acceptedBinding("prom", "prom-dst", "prometheus", corev1alpha1.MonitoringExecutionModeExtensionManaged),
+	c, _ := bindingContext(t, []oecorev1.InstanceMonitoringDestination{entry("prom", "prom-dst")},
+		acceptedBinding("prom", "prom-dst", "prometheus", oecorev1.MonitoringExecutionModeExtensionManaged),
 		destination("prom-dst", "prometheus", "", ""),
 		metricsClass("prometheus"),
 	)
@@ -125,16 +125,16 @@ func TestConfigureMetricsExporter(t *testing.T) {
 		t.Parallel()
 
 		pmmOnly := []client.Object{
-			acceptedBinding("pmm", "pmm-dst", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged),
+			acceptedBinding("pmm", "pmm-dst", "pmm", oecorev1.MonitoringExecutionModeProviderManaged),
 			destination("pmm-dst", "pmm", "https://pmm.example.com", "pmm-token"),
 			pmmClass("percona/pmm-client:3.8.0"),
 		}
 		for name, tc := range map[string]struct {
-			entries []corev1alpha1.InstanceMonitoringDestination
+			entries []oecorev1.InstanceMonitoringDestination
 			objs    []client.Object
 		}{
 			"no monitoring": {},
-			"PMM only":      {entries: []corev1alpha1.InstanceMonitoringDestination{entry("pmm", "pmm-dst")}, objs: pmmOnly},
+			"PMM only":      {entries: []oecorev1.InstanceMonitoringDestination{entry("pmm", "pmm-dst")}, objs: pmmOnly},
 		} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()

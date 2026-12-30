@@ -24,8 +24,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -85,8 +85,8 @@ func syncMonitorCredential(c *controller.Context, usersSecretName string) error 
 		ObjectMeta: metav1.ObjectMeta{Name: monitorSecretName(c), Namespace: c.Namespace()},
 		Type:       corev1.SecretTypeOpaque,
 		Data: map[string][]byte{
-			corev1alpha1.CredentialSecretKeyUsername: username,
-			corev1alpha1.CredentialSecretKeyPassword: password,
+			oecorev1.CredentialSecretKeyUsername: username,
+			oecorev1.CredentialSecretKeyPassword: password,
 		},
 	})
 }
@@ -107,7 +107,7 @@ func monitorCredentialPublished(c *controller.Context) (bool, error) {
 // connectionSources are the mongod endpoints agents connect to directly,
 // one per serving mongod component (hidden members included); mongos is not
 // one of them, since per-instance statistics come from each mongod.
-func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB, serving []string) []corev1alpha1.ConnectionEndpoint {
+func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB, serving []string) []oecorev1.ConnectionEndpoint {
 	ports := map[string]int32{}
 	if len(psmdb.Spec.Replsets) > 0 {
 		// Hidden members run their replset's mongod container, on its port.
@@ -119,13 +119,13 @@ func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoD
 	}
 
 	tls := connectionTLS(c, psmdb)
-	var out []corev1alpha1.ConnectionEndpoint
+	var out []oecorev1.ConnectionEndpoint
 	for _, component := range serving {
 		port, isMongod := ports[component]
 		if !isMongod {
 			continue
 		}
-		out = append(out, corev1alpha1.ConnectionEndpoint{
+		out = append(out, oecorev1.ConnectionEndpoint{
 			Component: component,
 			Kind:      "mongodb",
 			PodSelector: map[string]string{
@@ -135,7 +135,7 @@ func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoD
 			Container: mongodContainerName,
 			Port:      intstr.FromInt32(port),
 			TLS:       tls,
-			Auth:      &corev1alpha1.MetricsEndpointAuth{CredentialProfile: corev1alpha1.CredentialProfileMonitor},
+			Auth:      &oecorev1.MetricsEndpointAuth{CredentialProfile: oecorev1.CredentialProfileMonitor},
 		})
 	}
 	return out
@@ -146,7 +146,7 @@ func connectionSources(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoD
 // client certificate is published: mongod accepts clients without one (see
 // acceptClientsWithoutCertificates), and the only certificate at hand is the
 // server's own, whose key must not be handed to agents.
-func connectionTLS(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) *corev1alpha1.ConnectionTLS {
+func connectionTLS(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) *oecorev1.ConnectionTLS {
 	if psmdb.Spec.TLS == nil || psmdb.Spec.TLS.Mode == psmdbv1.TLSModeDisabled || psmdb.Spec.TLS.Mode == "" {
 		return nil
 	}
@@ -154,14 +154,14 @@ func connectionTLS(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) *
 	if psmdb.Spec.Secrets != nil && psmdb.Spec.Secrets.SSL != "" {
 		secret = psmdb.Spec.Secrets.SSL
 	}
-	tls := &corev1alpha1.ConnectionTLS{
-		CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
+	tls := &oecorev1.ConnectionTLS{
+		CA: &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{
 			Name: secret,
 			Key:  caKeyInCertificateSecret,
 		}},
 	}
 	if psmdb.Spec.TLS.Mode == psmdbv1.TLSModeRequire {
-		tls.Mode = corev1alpha1.ConnectionTLSRequired
+		tls.Mode = oecorev1.ConnectionTLSRequired
 	}
 	return tls
 }

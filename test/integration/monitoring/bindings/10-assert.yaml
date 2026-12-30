@@ -1,14 +1,14 @@
 # Core materialises one binding per entry; the pmm one resolves to
 # ProviderManaged and the provider reports it Configured, flagged because
 # pmm-client does not verify the PMM server certificate.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
     core.openeverest.io/instance: psmdb-bindings
     monitoring.openeverest.io/entry: pmm
   ownerReferences:
-    - apiVersion: core.openeverest.io/v1alpha1
+    - apiVersion: core.openeverest.io/v1
       kind: Instance
       name: psmdb-bindings
 spec:
@@ -31,7 +31,7 @@ status:
 # The prometheus entry resolves to ExtensionManaged because mongod declares
 # metrics: Exporter; its Configured condition belongs to the class controller,
 # which is not running here.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
@@ -85,7 +85,7 @@ data:
   MONGODB_DATABASE_ADMIN_USER: dGVzdC11c2Vy
   PMM_SERVER_TOKEN: YWJjZGVm
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: psmdb-bindings

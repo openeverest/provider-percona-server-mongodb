@@ -27,20 +27,20 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 func backupSyncContext(t *testing.T, objs ...client.Object) *controller.Context {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"},
 	}
 	psmdb := &psmdbv1.PerconaServerMongoDB{
@@ -61,9 +61,9 @@ func backupSyncContext(t *testing.T, objs ...client.Object) *controller.Context 
 
 func TestSyncBackup_TimestampsComeFromOperatorStatus(t *testing.T) {
 	p := &PSMDBProvider{}
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-backup", Namespace: "db"},
-		Spec:       backupv1alpha1.BackupSpec{StorageRef: commonv1alpha1.ObjectRef{Name: "my-storage"}},
+		Spec:       backupv1.BackupSpec{StorageRef: commonv1.ObjectRef{Name: "my-storage"}},
 	}
 
 	t.Run("completed backup reports the operator's real start and completion time", func(t *testing.T) {
@@ -85,7 +85,7 @@ func TestSyncBackup_TimestampsComeFromOperatorStatus(t *testing.T) {
 		exec, err := p.SyncBackup(c, backup)
 
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.BackupStateSucceeded, exec.State)
+		assert.Equal(t, backupv1.BackupStateSucceeded, exec.State)
 		require.NotNil(t, exec.StartedAt)
 		assert.Equal(t, started, *exec.StartedAt)
 		require.NotNil(t, exec.CompletedAt)
@@ -106,7 +106,7 @@ func TestSyncBackup_TimestampsComeFromOperatorStatus(t *testing.T) {
 		exec, err := p.SyncBackup(c, backup)
 
 		require.NoError(t, err)
-		assert.Equal(t, backupv1alpha1.BackupStateRunning, exec.State)
+		assert.Equal(t, backupv1.BackupStateRunning, exec.State)
 		require.NotNil(t, exec.StartedAt)
 		assert.Equal(t, started, *exec.StartedAt)
 		assert.Nil(t, exec.CompletedAt)

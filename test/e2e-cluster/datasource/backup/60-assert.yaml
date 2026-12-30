@@ -5,7 +5,7 @@ metadata:
 status:
   state: ready
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: Backup
 metadata:
   name: psmdb-src-backup

@@ -23,9 +23,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller/validationtest"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
@@ -37,8 +37,8 @@ const (
 )
 
 // component applies mutate to the named component of the Instance.
-func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
+func component(name string, mutate func(*oecorev1.ComponentSpec)) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		c := in.Spec.Components[name]
 		mutate(&c)
 		in.Spec.Components[name] = c
@@ -46,13 +46,13 @@ func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*core
 }
 
 // sizedOnly is a component that sets nothing but its storage size.
-func sizedOnly(size string) corev1alpha1.ComponentSpec {
-	return corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse(size)}}
+func sizedOnly(size string) oecorev1.ComponentSpec {
+	return oecorev1.ComponentSpec{Storage: &oecorev1.Storage{Size: resource.MustParse(size)}}
 }
 
 // parameters sets the Instance's parameters to raw.
-func parameters(raw string) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) { in.Spec.Parameters = &runtime.RawExtension{Raw: []byte(raw)} }
+func parameters(raw string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) { in.Spec.Parameters = &runtime.RawExtension{Raw: []byte(raw)} }
 }
 
 // TestValidate runs the checks the runtime runs before every Sync: the
@@ -64,7 +64,7 @@ func TestValidate(t *testing.T) {
 	tests := []struct {
 		name    string
 		fixture string
-		mutate  func(*corev1alpha1.Instance)
+		mutate  func(*oecorev1.Instance)
 		want    []string
 	}{
 		{name: "valid replica set", fixture: replicaSetFixture},
@@ -72,7 +72,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "unknown storage reclaim policy",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageReclaimPolicy":"Recycle"}`)}
 			}),
 			want: []string{"spec.components[engine].parameters.storageReclaimPolicy"},
@@ -80,25 +80,25 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "name too long",
 			fixture: replicaSetFixture,
-			mutate:  func(in *corev1alpha1.Instance) { in.Name = "orders-for-the-eu-region" },
+			mutate:  func(in *oecorev1.Instance) { in.Name = "orders-for-the-eu-region" },
 			want:    []string{"metadata.name"},
 		},
 		{
 			name:    "name not RFC-1035",
 			fixture: replicaSetFixture,
-			mutate:  func(in *corev1alpha1.Instance) { in.Name = "1-orders" },
+			mutate:  func(in *oecorev1.Instance) { in.Name = "1-orders" },
 			want:    []string{"metadata.name"},
 		},
 		{
 			name:    "even engine replicas",
 			fixture: replicaSetFixture,
-			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = pointer.ToInt32(2) }),
+			mutate:  component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = pointer.ToInt32(2) }),
 			want:    []string{"spec.components[engine].replicas"},
 		},
 		{
 			name:    "zero engine replicas",
 			fixture: replicaSetFixture,
-			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = pointer.ToInt32(0) }),
+			mutate:  component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = pointer.ToInt32(0) }),
 			want:    []string{"spec.components[engine].replicas"},
 		},
 		// Replicas and resources left unset get the provider's default and
@@ -106,16 +106,16 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "minimal replica set",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: sizedOnly("25Gi")}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components = map[string]oecorev1.ComponentSpec{common.ComponentEngine: sizedOnly("25Gi")}
 			},
 		},
 		{
 			name:    "minimal sharded cluster",
 			fixture: shardedFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology.Parameters = nil
-				in.Spec.Components = map[string]corev1alpha1.ComponentSpec{
+				in.Spec.Components = map[string]oecorev1.ComponentSpec{
 					common.ComponentEngine:       sizedOnly("25Gi"),
 					common.ComponentConfigServer: sizedOnly("25Gi"),
 					common.ComponentProxy:        {},
@@ -125,14 +125,14 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine without storage",
 			fixture: replicaSetFixture,
-			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
+			mutate:  component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Storage = nil }),
 			want:    []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name:    "engine storage without a size",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
-				c.Storage = &corev1alpha1.Storage{}
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
+				c.Storage = &oecorev1.Storage{}
 			}),
 			want: []string{"spec.components[engine].storage.size"},
 		},
@@ -141,34 +141,34 @@ func TestValidate(t *testing.T) {
 			// stored Instance is no exception.
 			name:    "stored engine storage without a size",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.ResourceVersion = "42"
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil })(in)
+				component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Storage = nil })(in)
 			},
 			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name:    "engine without replicas",
 			fixture: replicaSetFixture,
-			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+			mutate:  component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = nil }),
 		},
 		{
 			name:    "config server without replicas",
 			fixture: shardedFixture,
-			mutate:  component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) { c.Replicas = nil }),
+			mutate:  component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) { c.Replicas = nil }),
 		},
 		{
 			// Core checks only a storage that is set.
 			name:    "config server without storage",
 			fixture: shardedFixture,
-			mutate:  component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) { c.Storage = nil }),
+			mutate:  component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) { c.Storage = nil }),
 			want:    []string{"spec.components[configServer].storage.size"},
 		},
 		{
 			name:    "config server storage without a size",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
-				c.Storage = &corev1alpha1.Storage{}
+			mutate: component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) {
+				c.Storage = &oecorev1.Storage{}
 			}),
 			want: []string{"spec.components[configServer].storage.size"},
 		},
@@ -178,10 +178,10 @@ func TestValidate(t *testing.T) {
 			// synced at, with a SpecOutdated notice.
 			name:    "stored config server storage without a size",
 			fixture: shardedFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.ResourceVersion = "42"
-				component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
-					c.Storage = &corev1alpha1.Storage{}
+				component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) {
+					c.Storage = &oecorev1.Storage{}
 				})(in)
 			},
 			want: []string{"spec.components[configServer].storage.size"},
@@ -189,7 +189,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "replica set engine at v1 minimums",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Storage.Size = resource.MustParse("1G")
 				c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse("512M")
 			}),
@@ -197,7 +197,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "sharded engine at v1 minimums",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Storage.Size = resource.MustParse("1G")
 				c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse("512M")
 			}),
@@ -205,7 +205,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine storage one byte below minimum",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Storage.Size = resource.MustParse("999999999")
 			}),
 			want: []string{"spec.components[engine].storage.size"},
@@ -213,7 +213,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine memory one byte below minimum",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse("511999999")
 			}),
 			want: []string{"spec.components[engine].resources.limits[memory]"},
@@ -221,7 +221,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine CPU below minimum",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources.Limits[corev1.ResourceCPU] = resource.MustParse("599m")
 			}),
 			want: []string{"spec.components[engine].resources.limits[cpu]"},
@@ -229,7 +229,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine storage too small",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Storage.Size = resource.MustParse("512Mi")
 			}),
 			want: []string{"spec.components[engine].storage.size"},
@@ -237,20 +237,20 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine without resources",
 			fixture: replicaSetFixture,
-			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Resources = nil }),
+			mutate:  component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Resources = nil }),
 		},
 		{
 			// {} asks for no limits.
 			name:    "engine without limits",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{}
 			}),
 		},
 		{
 			name:    "engine limits too small or missing",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources.Limits = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}
 			}),
 			want: []string{
@@ -262,7 +262,7 @@ func TestValidate(t *testing.T) {
 			// Requests alone would leave mongod without a memory limit.
 			name:    "engine requests without a memory limit",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{
 					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
 				}
@@ -272,7 +272,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine with a memory limit only",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{
 					Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
 				}
@@ -281,7 +281,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "config server CPU limit without a memory limit",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{
 					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
 				}
@@ -291,7 +291,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "config server without limits",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{}
 			}),
 		},
@@ -299,7 +299,7 @@ func TestValidate(t *testing.T) {
 			// mongos holds no data: its memory limit stays optional.
 			name:    "mongos CPU limit only",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{
 					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
 				}
@@ -308,7 +308,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine requests above limits",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources.Requests = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")}
 			}),
 			want: []string{"spec.components[engine].resources.requests[memory]"},
@@ -316,7 +316,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "mongos requests above limits",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{
 					Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
 					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
@@ -328,8 +328,8 @@ func TestValidate(t *testing.T) {
 			// Hidden members take the limits they leave unset from the engine.
 			name:    "hidden requests above the engine's limits",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{
 					Replicas: pointer.ToInt32(2),
 					Resources: &corev1.ResourceRequirements{
 						Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
@@ -341,21 +341,21 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "unsupported engine service type",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
-				c.Service = &corev1alpha1.Service{Type: corev1.ServiceTypeExternalName}
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
+				c.Service = &oecorev1.Service{Type: corev1.ServiceTypeExternalName}
 			}),
 			want: []string{"spec.components[engine].service.type"},
 		},
 		{
 			name:    "engine version outside the catalog",
 			fixture: replicaSetFixture,
-			mutate:  component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Version = "5.0.0" }),
+			mutate:  component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Version = "5.0.0" }),
 			want:    []string{"spec.components[engine].version"},
 		},
 		{
 			name:    "unknown engine parameter",
 			fixture: replicaSetFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"configration":"net:\n  maxIncomingConnections: 100"}`)}
 			}),
 			want: []string{"spec.components[engine].parameters.configration"},
@@ -363,29 +363,29 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "engine service in a sharded cluster",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
-				c.Service = &corev1alpha1.Service{Type: corev1.ServiceTypeLoadBalancer}
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
+				c.Service = &oecorev1.Service{Type: corev1.ServiceTypeLoadBalancer}
 			}),
 			want: []string{"spec.components[engine].service"},
 		},
 		{
 			name:    "unsupported proxy service type",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
-				c.Service = &corev1alpha1.Service{Type: corev1.ServiceTypeExternalName}
+			mutate: component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) {
+				c.Service = &oecorev1.Service{Type: corev1.ServiceTypeExternalName}
 			}),
 			want: []string{"spec.components[proxy].service.type"},
 		},
 		{
 			name:    "sharded cluster without a proxy",
 			fixture: shardedFixture,
-			mutate:  func(in *corev1alpha1.Instance) { delete(in.Spec.Components, common.ComponentProxy) },
+			mutate:  func(in *oecorev1.Instance) { delete(in.Spec.Components, common.ComponentProxy) },
 			want:    []string{"spec.components[proxy]"},
 		},
 		{
 			name:    "no shards",
 			fixture: shardedFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology.Parameters = &runtime.RawExtension{Raw: []byte(`{"numShards":0}`)}
 			},
 			want: []string{"spec.topology.parameters.numShards"},
@@ -393,7 +393,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "even config servers",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) {
 				c.Replicas = pointer.ToInt32(2)
 			}),
 			want: []string{"spec.components[configServer].replicas"},
@@ -401,7 +401,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "one config server for a multi-node engine",
 			fixture: shardedFixture,
-			mutate: component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) {
 				c.Replicas = pointer.ToInt32(1)
 			}),
 			want: []string{"spec.components[configServer].replicas"},
@@ -409,32 +409,32 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "one config server for a single-node engine",
 			fixture: shardedFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = pointer.ToInt32(1) })(in)
-				component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) { c.Replicas = pointer.ToInt32(1) })(in)
+			mutate: func(in *oecorev1.Instance) {
+				component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = pointer.ToInt32(1) })(in)
+				component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) { c.Replicas = pointer.ToInt32(1) })(in)
 			},
 		},
 		{
 			name:    "backup data source without a backup",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.DataSource = &backupv1alpha1.DataSource{Type: backupv1alpha1.DataSourceTypeBackup}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.DataSource = &backupv1.DataSource{Type: backupv1.DataSourceTypeBackup}
 			},
 			want: []string{"spec.dataSource.backup"},
 		},
 		{
 			name:    "user secret when seeding from an Instance",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.DataSource = &backupv1alpha1.DataSource{Type: backupv1alpha1.DataSourceTypePointInTime}
-				in.Spec.UserSecretRef = &commonv1alpha1.SecretRef{Name: "orders-users"}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.DataSource = &backupv1.DataSource{Type: backupv1.DataSourceTypePointInTime}
+				in.Spec.UserSecretRef = &commonv1.SecretRef{Name: "orders-users"}
 			},
 			want: []string{"spec.userSecretRef"},
 		},
 		{
 			name:    "no topology and no engine",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology = nil
 				delete(in.Spec.Components, common.ComponentEngine)
 			},
@@ -443,41 +443,41 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "two hidden members",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)}
 			},
 		},
 		{
 			name:    "odd number of hidden members",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(1)}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{Replicas: pointer.ToInt32(1)}
 			},
 			want: []string{"spec.components[hidden].replicas", "spec.components[hidden].replicas"},
 		},
 		{
 			name:    "more than seven voting members",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(6)}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{Replicas: pointer.ToInt32(6)}
 			},
 			want: []string{"spec.components[hidden].replicas"},
 		},
 		{
 			name:    "hidden members in a sharded cluster",
 			fixture: shardedFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)}
 			},
 			want: []string{"spec.components[hidden]"},
 		},
 		{
 			name:    "hidden members at v1 minimums",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{
 					Replicas: pointer.ToInt32(2),
-					Storage:  &corev1alpha1.Storage{Size: resource.MustParse("1G")},
+					Storage:  &oecorev1.Storage{Size: resource.MustParse("1G")},
 					Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
 						corev1.ResourceCPU:    resource.MustParse("600m"),
 						corev1.ResourceMemory: resource.MustParse("512M"),
@@ -488,10 +488,10 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "hidden members one byte below minimums",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{
 					Replicas: pointer.ToInt32(2),
-					Storage:  &corev1alpha1.Storage{Size: resource.MustParse("999999999")},
+					Storage:  &oecorev1.Storage{Size: resource.MustParse("999999999")},
 					Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
 						corev1.ResourceCPU:    resource.MustParse("600m"),
 						corev1.ResourceMemory: resource.MustParse("511999999"),
@@ -506,10 +506,10 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "hidden members below the minimums",
 			fixture: replicaSetFixture,
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{
 					Replicas: pointer.ToInt32(2),
-					Storage:  &corev1alpha1.Storage{Size: resource.MustParse("100Mi")},
+					Storage:  &oecorev1.Storage{Size: resource.MustParse("100Mi")},
 					Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
 						corev1.ResourceCPU:    resource.MustParse("100m"),
 						corev1.ResourceMemory: resource.MustParse("128Mi"),
@@ -615,7 +615,7 @@ func TestValidateTLSTransition(t *testing.T) {
 	// stored returns the Instance as stored before the update. The runtime
 	// records the version it applies once the provider has reconciled the
 	// Instance, which is when its cluster may exist.
-	stored := func(reconciled bool, raw string) *corev1alpha1.Instance {
+	stored := func(reconciled bool, raw string) *oecorev1.Instance {
 		in := validationtest.Load(t, replicaSetFixture)
 		if raw != "" {
 			parameters(raw)(in)
@@ -628,7 +628,7 @@ func TestValidateTLSTransition(t *testing.T) {
 
 	tests := []struct {
 		name string
-		old  *corev1alpha1.Instance
+		old  *oecorev1.Instance
 		raw  string
 		want []string
 	}{
@@ -701,10 +701,10 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 	v := validationtest.New(t, NewPSMDBProviderInterface(), providerSpecPath)
 	// withSize is the fixture whose config servers set size, or no size
 	// when it is empty. The stored one has been reconciled.
-	withSize := func(size string, stored bool) *corev1alpha1.Instance {
+	withSize := func(size string, stored bool) *oecorev1.Instance {
 		in := validationtest.Load(t, shardedFixture)
-		component(common.ComponentConfigServer, func(c *corev1alpha1.ComponentSpec) {
-			c.Storage = &corev1alpha1.Storage{}
+		component(common.ComponentConfigServer, func(c *oecorev1.ComponentSpec) {
+			c.Storage = &oecorev1.Storage{}
 			if size != "" {
 				c.Storage.Size = resource.MustParse(size)
 			}
@@ -717,8 +717,8 @@ func TestValidateLegacyStorageSize(t *testing.T) {
 
 	tests := []struct {
 		name string
-		old  *corev1alpha1.Instance
-		in   *corev1alpha1.Instance
+		old  *oecorev1.Instance
+		in   *oecorev1.Instance
 		want []string
 	}{
 		{

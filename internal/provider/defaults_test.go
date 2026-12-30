@@ -37,9 +37,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-server-mongodb/internal/common"
 )
@@ -62,19 +62,19 @@ var topologies = []string{"replicaSet", "sharded"}
 
 // minimalInstance is the smallest Instance a topology allows: its required
 // components, each with nothing set but the storage size it requires.
-func minimalInstance(topology string) *corev1alpha1.Instance {
-	components := map[string]corev1alpha1.ComponentSpec{
+func minimalInstance(topology string) *oecorev1.Instance {
+	components := map[string]oecorev1.ComponentSpec{
 		common.ComponentEngine: sizedOnly(testStorage),
 	}
 	if topology == "sharded" {
 		components[common.ComponentConfigServer] = sizedOnly(testStorage)
-		components[common.ComponentProxy] = corev1alpha1.ComponentSpec{}
+		components[common.ComponentProxy] = oecorev1.ComponentSpec{}
 	}
-	return &corev1alpha1.Instance{
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: defaultsTestName, Namespace: defaultsTestNamespace},
-		Spec: corev1alpha1.InstanceSpec{
-			ProviderRef: commonv1alpha1.ObjectRef{Name: "percona-server-mongodb"},
-			Topology:    &corev1alpha1.TopologySpec{Type: topology},
+		Spec: oecorev1.InstanceSpec{
+			ProviderRef: commonv1.ObjectRef{Name: "percona-server-mongodb"},
+			Topology:    &oecorev1.TopologySpec{Type: topology},
 			Components:  components,
 		},
 	}
@@ -82,16 +82,16 @@ func minimalInstance(topology string) *corev1alpha1.Instance {
 
 // syncContext is a Context on a fake cluster holding the Instance, the
 // shipped Provider and objs.
-func syncContext(t *testing.T, in *corev1alpha1.Instance, objs ...client.Object) (*PSMDBProvider, *controller.Context) {
+func syncContext(t *testing.T, in *oecorev1.Instance, objs ...client.Object) (*PSMDBProvider, *controller.Context) {
 	t.Helper()
 
 	p := NewPSMDBProviderInterface()
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, p.Types()(scheme))
 
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: p.Name()},
 		Spec:       loadProviderSpec(t),
 	}
@@ -102,7 +102,7 @@ func syncContext(t *testing.T, in *corev1alpha1.Instance, objs ...client.Object)
 
 // synced runs Sync on the Instance and returns the PerconaServerMongoDB it
 // applied.
-func synced(t *testing.T, in *corev1alpha1.Instance, objs ...client.Object) *psmdbv1.PerconaServerMongoDB {
+func synced(t *testing.T, in *oecorev1.Instance, objs ...client.Object) *psmdbv1.PerconaServerMongoDB {
 	t.Helper()
 
 	p, c := syncContext(t, in, objs...)
@@ -164,7 +164,7 @@ func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 	t.Run("replicaSet", func(t *testing.T) {
 		t.Parallel()
 		in := minimalInstance("replicaSet")
-		in.Spec.Components[common.ComponentBackupAgent] = corev1alpha1.ComponentSpec{}
+		in.Spec.Components[common.ComponentBackupAgent] = oecorev1.ComponentSpec{}
 		psmdb := synced(t, in)
 
 		assert.False(t, psmdb.Spec.Sharding.Enabled)
@@ -184,7 +184,7 @@ func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 	t.Run("replicaSet with hidden members", func(t *testing.T) {
 		t.Parallel()
 		in := minimalInstance("replicaSet")
-		in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)}
+		in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)}
 		psmdb := synced(t, in)
 
 		hidden := psmdb.Spec.Replsets[0].Hidden
@@ -226,9 +226,9 @@ func TestMinimalInstanceGetsTheGAValues(t *testing.T) {
 
 // shardedWith is a minimal sharded Instance with a backup agent, and set
 // applied to each of the named components.
-func shardedWith(set func(*corev1alpha1.ComponentSpec), names ...string) *corev1alpha1.Instance {
+func shardedWith(set func(*oecorev1.ComponentSpec), names ...string) *oecorev1.Instance {
 	in := minimalInstance("sharded")
-	in.Spec.Components[common.ComponentBackupAgent] = corev1alpha1.ComponentSpec{}
+	in.Spec.Components[common.ComponentBackupAgent] = oecorev1.ComponentSpec{}
 	for _, name := range names {
 		component := in.Spec.Components[name]
 		set(&component)
@@ -244,10 +244,10 @@ func shardedWith(set func(*corev1alpha1.ComponentSpec), names ...string) *corev1
 func TestEmptyResourcesAskForNoLimits(t *testing.T) {
 	t.Parallel()
 
-	empty := func(c *corev1alpha1.ComponentSpec) { c.Resources = &corev1.ResourceRequirements{} }
+	empty := func(c *oecorev1.ComponentSpec) { c.Resources = &corev1.ResourceRequirements{} }
 	noLimits := []string{common.ComponentEngine, common.ComponentConfigServer, common.ComponentProxy}
 
-	absent := synced(t, shardedWith(func(*corev1alpha1.ComponentSpec) {}))
+	absent := synced(t, shardedWith(func(*oecorev1.ComponentSpec) {}))
 	psmdb := synced(t, shardedWith(empty, append(noLimits, common.ComponentBackupAgent)...))
 
 	for _, rs := range psmdb.Spec.Replsets {
@@ -268,8 +268,8 @@ func TestEmptyResourcesAskForNoLimits(t *testing.T) {
 func TestEmptySchedulingPolicyPlacesPodsAnywhere(t *testing.T) {
 	t.Parallel()
 
-	psmdb := synced(t, shardedWith(func(c *corev1alpha1.ComponentSpec) {
-		c.SchedulingPolicy = &commonv1alpha1.SchedulingPolicy{}
+	psmdb := synced(t, shardedWith(func(c *oecorev1.ComponentSpec) {
+		c.SchedulingPolicy = &commonv1.SchedulingPolicy{}
 	}, common.ComponentEngine, common.ComponentConfigServer, common.ComponentProxy))
 
 	anywhere := func(az psmdbv1.MultiAZ, component string) {
@@ -293,8 +293,8 @@ func TestPodAffinityTermsSelectTheComponentsPods(t *testing.T) {
 
 	own := &metav1.LabelSelector{MatchLabels: map[string]string{"app": "mine"}}
 	in := minimalInstance("replicaSet")
-	in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{
-		SchedulingPolicy: &commonv1alpha1.SchedulingPolicy{
+	in.Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{
+		SchedulingPolicy: &commonv1.SchedulingPolicy{
 			Affinity: &corev1.Affinity{
 				PodAntiAffinity: &corev1.PodAntiAffinity{
 					RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{
@@ -322,28 +322,28 @@ func TestPodAffinityTermsSelectTheComponentsPods(t *testing.T) {
 func TestEmptyFollowsAbsence(t *testing.T) {
 	t.Parallel()
 
-	withHidden := func(in *corev1alpha1.Instance) *corev1alpha1.Instance {
-		in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)}
+	withHidden := func(in *oecorev1.Instance) *oecorev1.Instance {
+		in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)}
 		return in
 	}
-	sizedEngine := func(in *corev1alpha1.Instance) *corev1alpha1.Instance {
+	sizedEngine := func(in *oecorev1.Instance) *oecorev1.Instance {
 		in.Spec.Components[common.ComponentEngine] = hiddenTestEngine()
 		return in
 	}
-	resources := func(c *corev1alpha1.ComponentSpec) { c.Resources = &corev1.ResourceRequirements{} }
-	storage := func(c *corev1alpha1.ComponentSpec) { c.Storage = &corev1alpha1.Storage{} }
+	resources := func(c *oecorev1.ComponentSpec) { c.Resources = &corev1.ResourceRequirements{} }
+	storage := func(c *oecorev1.ComponentSpec) { c.Storage = &oecorev1.Storage{} }
 
 	tests := []struct {
 		name     string
-		instance func() *corev1alpha1.Instance
-		empty    func(*corev1alpha1.ComponentSpec)
+		instance func() *oecorev1.Instance
+		empty    func(*oecorev1.ComponentSpec)
 	}{
-		{"hidden resources", func() *corev1alpha1.Instance { return withHidden(minimalInstance("replicaSet")) }, resources},
-		{"hidden storage", func() *corev1alpha1.Instance { return withHidden(minimalInstance("replicaSet")) }, storage},
-		{"hidden resources, sized engine", func() *corev1alpha1.Instance {
+		{"hidden resources", func() *oecorev1.Instance { return withHidden(minimalInstance("replicaSet")) }, resources},
+		{"hidden storage", func() *oecorev1.Instance { return withHidden(minimalInstance("replicaSet")) }, storage},
+		{"hidden resources, sized engine", func() *oecorev1.Instance {
 			return withHidden(sizedEngine(minimalInstance("replicaSet")))
 		}, resources},
-		{"hidden storage, sized engine", func() *corev1alpha1.Instance {
+		{"hidden storage, sized engine", func() *oecorev1.Instance {
 			return withHidden(sizedEngine(minimalInstance("replicaSet")))
 		}, storage},
 	}
@@ -366,7 +366,7 @@ func TestEmptyFollowsAbsence(t *testing.T) {
 
 // topologyDefaults reads the defaults: blocks of a topology.yaml, which
 // provider-sdk drops from the provider spec until it compiles them.
-func topologyDefaults(t *testing.T, topology string) map[string]corev1alpha1.ComponentSpec {
+func topologyDefaults(t *testing.T, topology string) map[string]oecorev1.ComponentSpec {
 	t.Helper()
 
 	raw, err := os.ReadFile(filepath.Join("..", "..", "definition", "topologies", topology, "topology.yaml"))
@@ -374,13 +374,13 @@ func topologyDefaults(t *testing.T, topology string) map[string]corev1alpha1.Com
 	var file struct {
 		Config struct {
 			Components map[string]struct {
-				Defaults *corev1alpha1.ComponentSpec `json:"defaults"`
+				Defaults *oecorev1.ComponentSpec `json:"defaults"`
 			} `json:"components"`
 		} `json:"config"`
 	}
 	require.NoError(t, yaml.Unmarshal(raw, &file))
 
-	defaults := map[string]corev1alpha1.ComponentSpec{}
+	defaults := map[string]oecorev1.ComponentSpec{}
 	for name, component := range file.Config.Components {
 		if component.Defaults != nil {
 			defaults[name] = *component.Defaults
@@ -488,7 +488,7 @@ func uiRequired(t *testing.T, topology string) []string {
 }
 
 // withValues is the Instance with each value set at its path.
-func withValues(t *testing.T, in *corev1alpha1.Instance, values map[string]any) *corev1alpha1.Instance {
+func withValues(t *testing.T, in *oecorev1.Instance, values map[string]any) *oecorev1.Instance {
 	t.Helper()
 
 	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(in)
@@ -504,7 +504,7 @@ func withValues(t *testing.T, in *corev1alpha1.Instance, values map[string]any) 
 	require.NoError(t, err)
 	unstructured.RemoveNestedField(object, "spec", "topology", "parameters")
 
-	out := &corev1alpha1.Instance{}
+	out := &oecorev1.Instance{}
 	require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(object, out))
 	if found {
 		raw, err := json.Marshal(params)
@@ -549,13 +549,13 @@ func defaultPreset(t *testing.T, topology string) map[string]any {
 
 // presetInstance is the minimal Instance with the preset's spec, as the UI
 // and the CLI write it.
-func presetInstance(t *testing.T, preset map[string]any) *corev1alpha1.Instance {
+func presetInstance(t *testing.T, preset map[string]any) *oecorev1.Instance {
 	t.Helper()
 
 	raw, err := json.Marshal(preset)
 	require.NoError(t, err)
 	in := minimalInstance("")
-	in.Spec = corev1alpha1.InstanceSpec{}
+	in.Spec = oecorev1.InstanceSpec{}
 	require.NoError(t, json.Unmarshal(raw, &in.Spec))
 	return in
 }
@@ -610,11 +610,11 @@ func TestDefaultSourcesAgree(t *testing.T) {
 
 			// Every optional component the defaults cover is present, with
 			// nothing set, so its defaults have something to apply to.
-			bare := func() *corev1alpha1.Instance {
+			bare := func() *oecorev1.Instance {
 				in := minimalInstance(topology)
-				in.Spec.Components[common.ComponentBackupAgent] = corev1alpha1.ComponentSpec{}
+				in.Spec.Components[common.ComponentBackupAgent] = oecorev1.ComponentSpec{}
 				if topology == "replicaSet" {
-					in.Spec.Components[common.ComponentHidden] = corev1alpha1.ComponentSpec{Replicas: pointer.ToInt32(2)}
+					in.Spec.Components[common.ComponentHidden] = oecorev1.ComponentSpec{Replicas: pointer.ToInt32(2)}
 				}
 				return in
 			}
@@ -691,7 +691,7 @@ func TestDefaultSourcesAgree(t *testing.T) {
 
 // mergeComponent sets every field defaults sets on the component, as
 // declared defaults would.
-func mergeComponent(t *testing.T, component, defaults corev1alpha1.ComponentSpec) corev1alpha1.ComponentSpec {
+func mergeComponent(t *testing.T, component, defaults oecorev1.ComponentSpec) oecorev1.ComponentSpec {
 	t.Helper()
 	base, err := json.Marshal(component)
 	require.NoError(t, err)
@@ -705,7 +705,7 @@ func mergeComponent(t *testing.T, component, defaults corev1alpha1.ComponentSpec
 	}
 	raw, err := json.Marshal(merged)
 	require.NoError(t, err)
-	out := corev1alpha1.ComponentSpec{}
+	out := oecorev1.ComponentSpec{}
 	require.NoError(t, json.Unmarshal(raw, &out))
 	return out
 }
@@ -764,7 +764,7 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		instance    func() *corev1alpha1.Instance
+		instance    func() *oecorev1.Instance
 		objs        []client.Object
 		volume      func(*psmdbv1.PerconaServerMongoDB) *psmdbv1.VolumeSpec
 		want        string
@@ -772,7 +772,7 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 	}{
 		{
 			name:     "growth on a class that can't expand volumes",
-			instance: func() *corev1alpha1.Instance { return minimalInstance("sharded") },
+			instance: func() *oecorev1.Instance { return minimalInstance("sharded") },
 			objs: []client.Object{
 				dataPVC("minimal-cfg-0", "cfg", "10Gi", "local-path"),
 				storageClass("local-path", false),
@@ -783,7 +783,7 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 		},
 		{
 			name:     "growth on a class that expands volumes",
-			instance: func() *corev1alpha1.Instance { return minimalInstance("sharded") },
+			instance: func() *oecorev1.Instance { return minimalInstance("sharded") },
 			objs: []client.Object{
 				dataPVC("minimal-cfg-0", "cfg", "10Gi", "standard"),
 				storageClass("standard", true),
@@ -793,10 +793,10 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 		},
 		{
 			name: "the size the volumes hold",
-			instance: func() *corev1alpha1.Instance {
+			instance: func() *oecorev1.Instance {
 				in := minimalInstance("sharded")
-				in.Spec.Components[common.ComponentConfigServer] = corev1alpha1.ComponentSpec{
-					Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+				in.Spec.Components[common.ComponentConfigServer] = oecorev1.ComponentSpec{
+					Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 				}
 				return in
 			},
@@ -809,10 +809,10 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 		},
 		{
 			name: "shrink without volume shrink",
-			instance: func() *corev1alpha1.Instance {
+			instance: func() *oecorev1.Instance {
 				in := minimalInstance("replicaSet")
-				in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{
-					Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+				in.Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{
+					Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 				}
 				return in
 			},
@@ -823,10 +823,10 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 		},
 		{
 			name: "shrink with volume shrink",
-			instance: func() *corev1alpha1.Instance {
+			instance: func() *oecorev1.Instance {
 				in := minimalInstance("replicaSet")
-				in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{
-					Storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+				in.Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{
+					Storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 				}
 				in.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageScaling":{"enableVolumeShrink":true}}`)}
 				return in
@@ -866,11 +866,11 @@ func TestStorageHeldAtTheVolumes(t *testing.T) {
 func TestLegacyStorageWithoutSize(t *testing.T) {
 	t.Parallel()
 
-	legacy := func() *corev1alpha1.Instance {
+	legacy := func() *oecorev1.Instance {
 		in := minimalInstance("sharded")
 		in.ResourceVersion = "42"
-		in.Spec.Components[common.ComponentConfigServer] = corev1alpha1.ComponentSpec{
-			Storage: &corev1alpha1.Storage{},
+		in.Spec.Components[common.ComponentConfigServer] = oecorev1.ComponentSpec{
+			Storage: &oecorev1.Storage{},
 		}
 		return in
 	}

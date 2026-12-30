@@ -11,7 +11,7 @@ spec:
     - name: rs0
       (sidecars == null): true
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: psmdb-bindings
