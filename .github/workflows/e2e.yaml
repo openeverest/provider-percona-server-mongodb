@@ -10,15 +10,13 @@
 # The pipeline:
 #   1. Creates a k3d cluster
 #   2. Builds the OpenEverest platform from the commit go.mod pins (UI, API
-#      server, controller, CLI) and deploys it via everestctl
+#      server, controller) and deploys it with that commit's Helm chart
 #   3. Builds the provider image and deploys it via the local Helm chart
-#   4. Port-forwards the Everest UI to localhost:8080
+#   4. Exposes the Everest UI on localhost:8080
 #   5. Runs Playwright browser tests against the UI
 #
-# NOTE: Since v2 is still in development and there are no published images,
-# we build everything from source (similar to openeverest/dev-be-ci.yaml).
-# Once v2 images are published, this can be simplified to a single
-# `helm upgrade --install` of the released chart.
+# The platform is built from source because go.mod can require a commit of core
+# main, which no published image or chart serves.
 name: E2E
 
 on:
@@ -44,7 +42,7 @@ env:
   # Provider image built by *this* repo.
   IMG: provider-percona-server-mongodb:ci
 
-  EVEREST_NAMESPACE: everest-system
+  EVEREST_NAMESPACE: openeverest-system
   PROVIDER_NAMESPACE: provider-system
 
   # Image produced by the openeverest build (must match its Makefile). It
@@ -119,10 +117,6 @@ jobs:
           make k3d-cluster-up
 
       # -- Build OpenEverest platform -------------------------------------
-      # These steps mirror the openeverest/dev-be-ci.yaml pipeline.
-      # Once v2 images are published this entire section can be replaced
-      # with a single `helm upgrade --install` of the released chart.
-
       - name: Build Everest UI
         working-directory: _openeverest
         run: make build-ui
@@ -142,35 +136,16 @@ jobs:
       - name: Import Everest server image into k3d
         run: k3d image import -c "$K3D_CLUSTER_NAME" "$EVEREST_IMG"
 
-      - name: Build everestctl
-        working-directory: _openeverest
-        run: make build-cli-debug
-
       # -- Deploy OpenEverest platform ------------------------------------
-      - name: Deploy Everest platform via everestctl
+      - name: Deploy and expose Everest platform
         working-directory: _openeverest
         timeout-minutes: 10
-        run: |
-          ./bin/everestctl install -v \
-            --disable-telemetry \
-            --version=0.0.0 \
-            --version-metadata-url=https://check-dev.percona.com \
-            --skip-db-namespace \
-            --skip-wizard \
-            --helm.set server.image.repository=ghcr.io/openeverest/openeverest-dev \
-            --helm.set server.apiRequestsRateLimit=500 \
-            --helm.set server.sessionRequestsRateLimit=200 \
-            --helm.set versionMetadataURL=https://check-dev.percona.com \
-            --helm.set server.initialAdminPassword=admin
+        run: make deploy OPENEVEREST_NAMESPACE="$EVEREST_NAMESPACE"
 
       - name: Wait for Everest pods to be ready
         run: |
           kubectl -n "$EVEREST_NAMESPACE" wait --for=condition=Available \
             deployment --all --timeout=300s
-
-      - name: Expose Everest UI via port-forward
-        working-directory: _openeverest
-        run: make expose
 
       # -- Build & deploy provider ----------------------------------------
       - name: Build provider image
@@ -229,7 +204,7 @@ jobs:
           kubectl get events -A --sort-by='.lastTimestamp' | tail -50
           echo ""
           echo "=== Everest logs ==="
-          kubectl -n "$EVEREST_NAMESPACE" logs deployment/everest-server --tail=100 || true
+          kubectl -n "$EVEREST_NAMESPACE" logs deployment/openeverest-server --tail=100 || true
           echo ""
           echo "=== Provider logs ==="
           kubectl -n "$PROVIDER_NAMESPACE" logs deployment/provider-percona-server-mongodb --tail=100 || true
