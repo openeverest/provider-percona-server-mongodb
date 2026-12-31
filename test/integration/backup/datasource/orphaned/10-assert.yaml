@@ -1,0 +1,9 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: orphan-src
+spec:
+  backup:
+    enabled: true
+  secrets:
+    users: orphan-src-credentials

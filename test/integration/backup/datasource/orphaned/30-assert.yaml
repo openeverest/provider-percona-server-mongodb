@@ -1,0 +1,14 @@
+# Kept with deletionPolicy: Orphan.
+apiVersion: backup.openeverest.io/v1
+kind: Backup
+metadata:
+  name: orphan-backup
+status:
+  state: Succeeded
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orphan-backup-credentials-snapshot
+data:
+  MONGODB_DATABASE_ADMIN_PASSWORD: YXQtYmFja3VwLXRpbWU=

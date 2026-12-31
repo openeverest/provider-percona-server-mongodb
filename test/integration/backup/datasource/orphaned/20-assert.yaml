@@ -1,0 +1,23 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDBBackup
+metadata:
+  name: orphan-backup
+spec:
+  storageName: test-storage-s3
+  clusterName: orphan-src
+---
+# The credentials the backup is taken with, kept with the Backup and
+# deleted with it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orphan-backup-credentials-snapshot
+  ownerReferences:
+  - apiVersion: backup.openeverest.io/v1
+    kind: Backup
+    name: orphan-backup
+    controller: true
+type: Opaque
+data:
+  MONGODB_DATABASE_ADMIN_USER: ZGF0YWJhc2VBZG1pbg==
+  MONGODB_DATABASE_ADMIN_PASSWORD: YXQtYmFja3VwLXRpbWU=

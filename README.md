@@ -285,6 +285,23 @@ To free the storage later, delete the PVCs labelled `app.kubernetes.io/instance=
 the Secrets `<name>-credentials`, `internal-<name>-users` and
 `<name>-mongodb-encryption-key`.
 
+### Credentials kept with backups
+
+A backup holds the database users, so an `Instance` seeded from it with `spec.dataSource`
+must start with the passwords the users had when the backup was taken. The provider keeps
+them with each `Backup`, in the Secret `<backup>-credentials-snapshot` in the `Backup`'s
+namespace, written before the backup is taken and never changed. The `Backup` owns the
+Secret, so it is deleted with the `Backup`.
+
+This lets a `Backup` kept with `deletionPolicy: Orphan` seed a new `Instance` after its own
+`Instance`, and the users Secret deleted with it, are gone. It also gives the right
+passwords for a backup taken before they were changed.
+
+A `Backup` taken by an earlier release gets the Secret, with the users' current passwords,
+the next time the provider syncs it while its `Instance` exists. One whose `Instance` was
+already deleted has none: restoring it into a new `Instance` copies the source `Instance`'s
+users Secret, and fails when that Secret is gone.
+
 ### Monitoring
 
 Monitoring is configured through `MonitoringDestination`s: each entry of

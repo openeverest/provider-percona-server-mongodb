@@ -1,0 +1,22 @@
+apiVersion: backup.openeverest.io/v1
+kind: Restore
+metadata:
+  name: orphan-dest-datasource
+spec:
+  dataSource:
+    type: Backup
+    backup:
+      backupRef:
+        name: orphan-backup
+  instanceRef:
+    name: orphan-dest
+---
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDBRestore
+metadata:
+  name: orphan-dest-datasource
+spec:
+  clusterName: orphan-dest
+  backupSource:
+    storageName: test-storage-s3
+    destination: s3://test-storage-s3/orphan-src/2025-01-01T01:02:03Z

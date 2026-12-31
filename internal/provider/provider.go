@@ -535,8 +535,14 @@ func ensureUserSecret(c *controller.Context, sourceSecretName, targetSecretName 
 	return createSecret(c, targetSecretName, sourceSecret.Data)
 }
 
-// ensureDataSourceCredentials copies the users secret from the source Instance
-// to the target Instance when seeding from .spec.dataSource.
+// ensureDataSourceCredentials gives the target Instance the credentials of
+// the database users it is seeded from, when seeding from .spec.dataSource:
+// the PSMDB backup carries the users, so the restored data accepts no
+// others. A Backup source keeps the credentials it was taken with
+// (snapshotBackupCredentials), which are right even after its Instance is
+// gone or its passwords have changed. Otherwise, as for a Backup taken
+// before the provider kept them or a PointInTime source, the users Secret
+// of the source Instance is copied.
 // This is idempotent: if the target secret already exists it is not
 // overwritten, ensuring reconcile loops don't corrupt credentials.
 func ensureDataSourceCredentials(c *controller.Context, targetSecretName string) error {
@@ -545,6 +551,14 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 	targetSecret := &corev1.Secret{}
 	if err := c.Get(targetSecret, targetSecretName); err == nil {
 		return nil
+	}
+
+	snapshot, err := dataSourceBackupCredentials(c)
+	if err != nil {
+		return err
+	}
+	if snapshot != nil {
+		return createSecret(c, targetSecretName, snapshot.Data)
 	}
 
 	sourceInstanceName, err := dataSourceInstanceName(c)
@@ -566,15 +580,22 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 	sourceSecret := &corev1.Secret{}
 	if err := c.Get(sourceSecret, sourceSecretName); err != nil {
 		if apierrors.IsNotFound(err) {
+			message := fmt.Sprintf("source Instance credentials secret %q not found; the source Instance may have been deleted", sourceSecretName)
+			if ds := c.Instance().Spec.DataSource; ds.Type == backupv1.DataSourceTypeBackup {
+				message = fmt.Sprintf("source Instance credentials secret %q not found, and Backup %q keeps no credentials of its own (%q), "+
+					"as it was taken before the provider kept them; to restore it, delete this Instance, "+
+					"create Secret %q with the source Instance's credentials and create the Instance again",
+					sourceSecretName, ds.Backup.BackupRef.Name, backupCredentialsSecret(ds.Backup.BackupRef.Name), targetSecretName)
+			}
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    true,
 				State:   controller.DataSourceStateFailed,
 				Reason:  oecorev1.ReasonDataSourceFailed,
-				Message: fmt.Sprintf("source Instance credentials secret %q not found; the source Instance may have been deleted", sourceSecretName),
+				Message: message,
 			})
 			return &controller.DataSourceConfigError{
 				Reason:  oecorev1.ReasonDataSourceFailed,
-				Message: fmt.Sprintf("source Instance credentials secret %q not found; the source Instance may have been deleted", sourceSecretName),
+				Message: message,
 			}
 		}
 		return fmt.Errorf("get source credentials secret %q: %w", sourceSecretName, err)

@@ -1,0 +1,152 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: backup-datasource-orphaned
+spec:
+  description: |
+    Restore into a new Instance from a Backup kept after its Instance was
+    deleted with deletionPolicy: Orphan: the Backup keeps the credentials
+    it was taken with, the new Instance starts with them though the source's
+    users Secret is gone, and deleting the Backup deletes them.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,psmdb,backup,psmdb-backup,restore,psmdb-restore,backupstorage,secret -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-server-mongodb
+        tail: 100
+  steps:
+    - name: setup-backup-infra
+      try:
+        - apply:
+            file: ../00-install.yaml
+        - assert:
+            file: ../00-assert.yaml
+
+    - name: create-source-cluster
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: source-cluster-ready
+      try:
+        - apply:
+            file: 11-cluster-ready.yaml
+        - script:
+            content: |
+              generation=$(kubectl get psmdb/orphan-src -n $NAMESPACE -o jsonpath='{.metadata.generation}')
+              kubectl patch psmdb/orphan-src --subresource status -n $NAMESPACE --type=merge \
+                -p '{"status":{"state":"ready","observedGeneration":'"${generation}"',"size":3,"ready":3,"host":"orphan-src-rs0.default.svc.cluster.local","backupVersion":"2.9.0","replsets":{"rs0":{"initialized":true,"size":3,"ready":3,"status":"ready","members":{"orphan-src-rs0-0":{"name":"orphan-src-rs0-0:27017","state":1,"stateStr":"PRIMARY"}}}}}}'
+        - assert:
+            file: 11-assert.yaml
+
+    - name: create-backup
+      try:
+        - apply:
+            file: 20-create-backup.yaml
+        - assert:
+            file: 20-assert.yaml
+
+    - name: backup-ready
+      try:
+        - script:
+            content: |
+              kubectl patch psmdb-backup/orphan-backup --subresource status -n $NAMESPACE --type=merge \
+                -p '{"status":{"state":"ready","completed":"2025-01-01T01:02:03Z","storageName":"test-storage-s3","type":"logical","destination":"s3://test-storage-s3/orphan-src/2025-01-01T01:02:03Z"}}'
+        - assert:
+            file: 21-assert.yaml
+
+    # Delete the source Instance, keeping its backups. The operator is not
+    # running, so this stands in for its delete-psmdb-pvc finalizer, which
+    # deletes the users Secret together with the cluster.
+    - name: delete-source-keeping-backups
+      try:
+        - script:
+            content: |
+              set -e
+              kubectl -n $NAMESPACE patch instance/orphan-src --type=merge -p '{"spec":{"deletionPolicy":"Orphan"}}'
+              kubectl -n $NAMESPACE delete instance/orphan-src --wait=false
+              for _ in $(seq 1 30); do
+                [ -n "$(kubectl -n $NAMESPACE get psmdb/orphan-src -o jsonpath='{.metadata.deletionTimestamp}' --ignore-not-found)" ] && break
+                sleep 1
+              done
+              kubectl -n $NAMESPACE delete secret/orphan-src-credentials
+              kubectl -n $NAMESPACE patch psmdb/orphan-src --type=merge -p '{"metadata":{"finalizers":null}}'
+        - wait:
+            apiVersion: core.openeverest.io/v1
+            kind: Instance
+            name: orphan-src
+            for:
+              deletion: {}
+        - assert:
+            file: 30-assert.yaml
+        - error:
+            file: 30-errors.yaml
+
+    - name: create-cluster-from-kept-backup
+      try:
+        - apply:
+            file: 40-create-cluster-from-backup.yaml
+        - assert:
+            file: 40-assert.yaml
+
+    - name: destination-cluster-ready
+      try:
+        - script:
+            content: |
+              kubectl patch psmdb/orphan-dest --subresource status -n $NAMESPACE --type=merge \
+                -p '{"status":{"state":"ready","size":3,"ready":3,"host":"orphan-dest-rs0.default.svc.cluster.local","backupVersion":"2.9.0"}}'
+        - assert:
+            file: 41-assert.yaml
+
+    - name: delete-clusters
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete psmdb-restore,restore,instance --all --wait=false --ignore-not-found=true
+              kubectl -n $NAMESPACE patch psmdb/orphan-dest --type=merge -p '{"metadata":{"finalizers":null}}'
+        - wait:
+            apiVersion: core.openeverest.io/v1
+            kind: Instance
+            for:
+              deletion: {}
+
+    # The kept credentials go with the Backup. A Backup whose Instance is
+    # gone is not cleaned up by the runtime yet
+    # (openeverest/openeverest's provider-runtime reconcileWithoutInstance),
+    # so its finalizers are removed here.
+    - name: delete-backup-deletes-its-credentials
+      try:
+        - script:
+            content: |
+              set -e
+              kubectl -n $NAMESPACE patch psmdb-backup/orphan-backup --type=merge -p '{"metadata":{"finalizers":null}}'
+              kubectl -n $NAMESPACE delete backup/orphan-backup --wait=false
+              kubectl -n $NAMESPACE patch backup/orphan-backup --type=merge -p '{"metadata":{"finalizers":null}}'
+        - wait:
+            apiVersion: backup.openeverest.io/v1
+            kind: Backup
+            name: orphan-backup
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: v1
+            kind: Secret
+            name: orphan-backup-credentials-snapshot
+            for:
+              deletion: {}
+
+    - name: cleanup-backup-infra
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete backupstorage --all --ignore-not-found=true
+              kubectl -n $NAMESPACE delete secret/backup-storage-credentials --ignore-not-found=true
+        - wait:
+            apiVersion: backup.openeverest.io/v1
+            kind: BackupStorage
+            for:
+              deletion: {}

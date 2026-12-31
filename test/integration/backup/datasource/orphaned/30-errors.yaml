@@ -1,0 +1,9 @@
+apiVersion: core.openeverest.io/v1
+kind: Instance
+metadata:
+  name: orphan-src
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orphan-src-credentials

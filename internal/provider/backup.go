@@ -755,6 +755,9 @@ func psmdbStorage(c *controller.Context, bs *backupv1.BackupStorage, prefix stri
 // maps operator status into the BackupExecutionStatus the runtime expects.
 // backup.spec.parameters (type, compression, volumeSnapshotClass) are applied
 // onto the operator backup; unset fields leave the operator's defaults.
+// It keeps the database users' credentials with the Backup
+// (snapshotBackupCredentials), so the Backup can seed a new Instance after
+// its own Instance is gone.
 //
 // A finished Backup whose operator backup has disappeared is never
 // recreated; the Backup CR is deleted instead.
@@ -824,6 +827,12 @@ func (p *PSMDBProvider) SyncBackup(c *controller.Context, backup *backupv1.Backu
 				Message: "Waiting for the PerconaServerMongoDB cluster to apply its latest configuration",
 			}, nil
 		}
+	}
+
+	// Before the backup is requested, so the snapshot holds the passwords
+	// it is taken with.
+	if err := snapshotBackupCredentials(c, backup, psmdb); err != nil {
+		return controller.BackupExecutionStatus{}, err
 	}
 
 	if _, err := controllerutil.CreateOrUpdate(c.Context(), c.Client(), psmdbBackup, func() error {
