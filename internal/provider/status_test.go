@@ -746,6 +746,60 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// TestConnectionURI covers that clients can parse the URI whatever the password
+// is, and that it names the replica set when it lists several members.
+func TestConnectionURI(t *testing.T) {
+	t.Parallel()
+
+	const members = "a.db.svc:27017,b.db.svc:27017,c.db.svc:27017"
+
+	tests := []struct {
+		name     string
+		cluster  *psmdbv1.PerconaServerMongoDB
+		password string
+		host     string
+		tls      bool
+		want     string
+	}{
+		{
+			name:     "several members",
+			cluster:  replicaSetCluster(),
+			password: "secret",
+			host:     members,
+			tls:      true,
+			want:     "mongodb://admin:secret@" + members + "/admin?tls=true&replicaSet=rs0",
+		},
+		{
+			name:     "a single host",
+			cluster:  replicaSetCluster(),
+			password: "secret",
+			host:     "a.db.svc:27017",
+			want:     "mongodb://admin:secret@a.db.svc:27017/admin?tls=false",
+		},
+		{
+			name:     "several mongos",
+			cluster:  shardedCluster(),
+			password: "secret",
+			host:     members,
+			want:     "mongodb://admin:secret@" + members + "/admin?tls=false",
+		},
+		{
+			name:     "reserved characters in the password",
+			cluster:  replicaSetCluster(),
+			password: "a@b:c/d%e#f?g[h]i$j+k l",
+			host:     "a.db.svc:27017",
+			want:     "mongodb://admin:a%40b%3Ac%2Fd%25e%23f%3Fg%5Bh%5Di%24j%2Bk%20l@a.db.svc:27017/admin?tls=false",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, connectionURI(tt.cluster, "admin", tt.password, tt.host, tt.tls))
+		})
+	}
+}
+
 // TestStatusWithoutUsersSecret covers a cluster clients can connect to before
 // its users Secret can be read: the provider fails the pass so that the
 // runtime retries it, since nothing else would.

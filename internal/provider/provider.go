@@ -16,6 +16,7 @@ package provider
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	goversion "github.com/hashicorp/go-version"
@@ -499,7 +500,7 @@ func buildConnectionDetails(c *controller.Context, psmdb *psmdbv1.PerconaServerM
 		Port:     port,
 		Username: username,
 		Password: password,
-		URI:      fmt.Sprintf("mongodb://%s:%s@%s/admin?tls=%t", username, password, host, tlsRequired),
+		URI:      connectionURI(psmdb, username, password, host, tlsRequired),
 	}
 	if len(ca) > 0 {
 		// Clients verify the instance's certificate against this CA
@@ -508,6 +509,24 @@ func buildConnectionDetails(c *controller.Context, psmdb *psmdbv1.PerconaServerM
 	}
 
 	return details, nil
+}
+
+// connectionURI returns the connection string for host, which can list several members.
+func connectionURI(psmdb *psmdbv1.PerconaServerMongoDB, username, password, host string, tls bool) string {
+	uri := fmt.Sprintf("mongodb://%s:%s@%s/admin?tls=%t", escapeUserInfo(username), escapeUserInfo(password), host, tls)
+	// A single host stays without the option, so that clients can still connect
+	// to it directly. Mongos is not a member of a replica set.
+	if !psmdb.Spec.Sharding.Enabled && len(psmdb.Spec.Replsets) > 0 && strings.Contains(host, ",") {
+		uri += "&replicaSet=" + url.QueryEscape(psmdb.Spec.Replsets[0].Name)
+	}
+	return uri
+}
+
+// escapeUserInfo percent-encodes a user name or password for a connection string.
+// url.QueryEscape encodes all characters MongoDB reserves there, but writes a
+// space as "+", which clients read as a plus sign.
+func escapeUserInfo(s string) string {
+	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
 // ensureUserSecret copies the user-supplied credentials secret
