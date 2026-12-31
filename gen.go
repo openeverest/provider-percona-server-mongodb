@@ -15,3 +15,4 @@
 package providerperconaservermongodb
 
 //go:generate go tool provider-sdk generate
+//go:generate go run ./hack/reference-docs
