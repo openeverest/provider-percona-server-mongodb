@@ -22,6 +22,7 @@ import (
 	psmdbv1 "github.com/percona/percona-server-mongodb-operator/pkg/apis/psmdb/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -39,6 +40,7 @@ func backupSyncContext(t *testing.T, objs ...client.Object) *controller.Context 
 	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
+	require.NoError(t, corev1.AddToScheme(scheme))
 
 	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-mongo", Namespace: "db"},

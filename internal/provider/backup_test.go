@@ -633,6 +633,7 @@ func TestBackupStorageStatuses(t *testing.T) {
 			require.NoError(t, oecorev1.AddToScheme(scheme))
 			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
+			require.NoError(t, corev1.AddToScheme(scheme))
 			fakeClient := fake.NewClientBuilder().
 				WithScheme(scheme).
 				WithIndex(&backupv1.Backup{}, controller.IndexBackupInstanceName, backupInstanceIndex).
@@ -738,6 +739,7 @@ func TestSyncBackupWaitsForClusterRollout(t *testing.T) {
 			require.NoError(t, oecorev1.AddToScheme(scheme))
 			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
+			require.NoError(t, corev1.AddToScheme(scheme))
 
 			instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
 			backup := &backupv1.Backup{
@@ -853,6 +855,7 @@ func TestSyncBackupParameterValidation(t *testing.T) {
 			require.NoError(t, oecorev1.AddToScheme(scheme))
 			require.NoError(t, backupv1.AddToScheme(scheme))
 			require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
+			require.NoError(t, corev1.AddToScheme(scheme))
 
 			classRef := tc.classRef
 			if classRef == "" {
@@ -911,6 +914,7 @@ func TestSyncBackupSucceedsOnReadyRegardlessOfRequestedType(t *testing.T) {
 	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
+	require.NoError(t, corev1.AddToScheme(scheme))
 
 	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
 	backup := &backupv1.Backup{
@@ -957,6 +961,7 @@ func TestSyncBackupDoesNotRecreatePrunedScheduledBackup(t *testing.T) {
 	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, psmdbv1.SchemeBuilder.AddToScheme(scheme))
+	require.NoError(t, corev1.AddToScheme(scheme))
 
 	instance := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: cluster, Namespace: ns}}
 	completedAt := &metav1.Time{Time: time.Date(2026, 11, 24, 4, 42, 0, 0, time.UTC)}

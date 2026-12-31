@@ -1,0 +1,11 @@
+---
+# Stand in for the operator, which is not running: the users Secret it
+# generates for the cluster.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orphan-src-credentials
+type: Opaque
+data:
+  MONGODB_DATABASE_ADMIN_USER: ZGF0YWJhc2VBZG1pbg==
+  MONGODB_DATABASE_ADMIN_PASSWORD: YXQtYmFja3VwLXRpbWU=

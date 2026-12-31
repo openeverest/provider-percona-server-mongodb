@@ -1,0 +1,24 @@
+# The new Instance starts with the passwords the backup holds, though the
+# source Instance and its users Secret are gone.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orphan-dest-credentials
+data:
+  MONGODB_DATABASE_ADMIN_USER: ZGF0YWJhc2VBZG1pbg==
+  MONGODB_DATABASE_ADMIN_PASSWORD: YXQtYmFja3VwLXRpbWU=
+---
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: orphan-dest
+spec:
+  secrets:
+    users: orphan-dest-credentials
+---
+apiVersion: core.openeverest.io/v1
+kind: Instance
+metadata:
+  name: orphan-dest
+status:
+  (conditions[?type == 'Restoring'].status | [0]): "True"
