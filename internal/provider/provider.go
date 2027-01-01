@@ -15,6 +15,7 @@
 package provider
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -28,10 +29,12 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
@@ -464,18 +467,52 @@ func unsafeFlags(c *controller.Context) psmdbv1.UnsafeFlags {
 	}
 }
 
-// buildConnectionDetails reads the PSMDB Users secret and combines it with host info
+// appliedUsersSecret returns the Secret with the credentials MongoDB accepts.
+// The operator updates its internal copy of the users Secret only once it has
+// applied a change to MongoDB, so until then the copy has the password that
+// still works. Before the operator has made the copy, the users Secret is what
+// it creates the users from.
+func appliedUsersSecret(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) (*corev1.Secret, error) {
+	secret := &corev1.Secret{}
+	name := psmdbv1.InternalUserSecretName(psmdb)
+	err := c.Get(secret, name)
+	if apierrors.IsNotFound(err) {
+		// The Secret the cluster reads, which Sync names; credentialsSecret
+		// until the cluster has its spec.
+		name = credentialsSecret(c.Name())
+		if psmdb.Spec.Secrets != nil && psmdb.Spec.Secrets.Users != "" {
+			name = psmdb.Spec.Secrets.Users
+		}
+		err = c.Get(secret, name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get credentials secret %s: %w", name, err)
+	}
+	return secret, nil
+}
+
+// enqueueAppliedUsersSecretInstance maps the operator's internal copy of a
+// cluster's users Secret to the Instance of that cluster.
+func enqueueAppliedUsersSecretInstance() func(ctx context.Context, obj client.Object) []reconcile.Request {
+	return func(_ context.Context, obj client.Object) []reconcile.Request {
+		// The name psmdbv1.InternalUserSecretName builds.
+		instance, isInternal := strings.CutPrefix(obj.GetName(), "internal-")
+		instance, isUsers := strings.CutSuffix(instance, "-users")
+		if !isInternal || !isUsers || instance == "" {
+			return nil
+		}
+		return []reconcile.Request{{
+			NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: instance},
+		}}
+	}
+}
+
+// buildConnectionDetails combines the credentials MongoDB accepts with host info
 // to produce a set of well-known connection details.
 func buildConnectionDetails(c *controller.Context, psmdb *psmdbv1.PerconaServerMongoDB) (controller.ConnectionDetails, error) {
-	// The Secret the cluster reads, which Sync names; credentialsSecret
-	// until the cluster has its spec.
-	secretName := credentialsSecret(c.Name())
-	if psmdb.Spec.Secrets != nil && psmdb.Spec.Secrets.Users != "" {
-		secretName = psmdb.Spec.Secrets.Users
-	}
-	secret := &corev1.Secret{}
-	if err := c.Get(secret, secretName); err != nil {
-		return controller.ConnectionDetails{}, fmt.Errorf("failed to get credentials secret %s: %w", secretName, err)
+	secret, err := appliedUsersSecret(c, psmdb)
+	if err != nil {
+		return controller.ConnectionDetails{}, err
 	}
 
 	host, err := withoutHiddenHosts(c, psmdb, psmdb.Status.Host)
@@ -721,6 +758,13 @@ func NewPSMDBProviderInterface() *PSMDBProvider {
 			// PerconaServerMongoDB, so map them by their cluster label.
 			controller.WatchExternal(&appsv1.StatefulSet{},
 				handler.EnqueueRequestsFromMapFunc(enqueueStatefulSetInstance()),
+			),
+			// Watch the operator's internal copy of the users Secret, so the
+			// connection details follow a password change. The operator updates
+			// it once MongoDB accepts the new password. It is not owned by the
+			// Instance, so map it by name.
+			controller.WatchExternal(&corev1.Secret{},
+				handler.EnqueueRequestsFromMapFunc(enqueueAppliedUsersSecretInstance()),
 			),
 			// Watch operator backups so latestRestorableTime refreshes
 			// (stamped by PBM on ready backups) propagate to

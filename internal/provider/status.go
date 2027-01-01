@@ -172,8 +172,7 @@ func StatusPSMDB(c *controller.Context) (controller.Status, error) {
 	details, err := buildConnectionDetails(c, psmdb)
 	if err != nil {
 		// The users Secret is written by the operator, so its absence is
-		// expected to pass. Returning the error has the runtime retry, which
-		// nothing else would trigger: the provider does not watch Secrets.
+		// expected to pass. Returning the error has the runtime retry.
 		return controller.Status{}, fmt.Errorf("build connection details: %w", err)
 	}
 	status.ConnectionDetails = details

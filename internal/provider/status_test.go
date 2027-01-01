@@ -748,7 +748,7 @@ func TestStatus(t *testing.T) {
 
 // TestStatusWithoutUsersSecret covers a cluster clients can connect to before
 // its users Secret can be read: the provider fails the pass so that the
-// runtime retries it, since nothing else would.
+// runtime retries it.
 func TestStatusWithoutUsersSecret(t *testing.T) {
 	t.Parallel()
 
@@ -787,6 +787,69 @@ func TestStatusWithoutUsersSecret(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.True(t, got.ConnectionDetails.IsEmpty())
+		})
+	}
+}
+
+// TestStatusFollowsAppliedPassword covers a password change in the users Secret:
+// the connection details keep the old password until the operator has applied the
+// new one to MongoDB, which it records in its internal copy of the Secret.
+func TestStatusFollowsAppliedPassword(t *testing.T) {
+	t.Parallel()
+
+	cluster := replicaSetCluster()
+	applied := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: psmdbv1.InternalUserSecretName(cluster), Namespace: statusTestNamespace},
+		Data: map[string][]byte{
+			psmdbv1.EnvMongoDBDatabaseAdminUser:     []byte("admin"),
+			psmdbv1.EnvMongoDBDatabaseAdminPassword: []byte("old"),
+		},
+	}
+	// The users Secret of statusContext already has the new password.
+	c := statusContext(t, nil, cluster, rolledOut("rs0"), applied)
+
+	got, err := StatusPSMDB(c)
+	require.NoError(t, err)
+	assert.Equal(t, "old", got.ConnectionDetails.Password)
+	assert.Contains(t, got.ConnectionDetails.URI, "admin:old@")
+
+	applied.Data[psmdbv1.EnvMongoDBDatabaseAdminPassword] = []byte("secret")
+	require.NoError(t, c.Client().Update(context.Background(), applied))
+
+	got, err = StatusPSMDB(c)
+	require.NoError(t, err)
+	assert.Equal(t, "secret", got.ConnectionDetails.Password)
+	assert.Contains(t, got.ConnectionDetails.URI, "admin:secret@")
+}
+
+func TestEnqueueAppliedUsersSecretInstance(t *testing.T) {
+	t.Parallel()
+
+	internal := psmdbv1.InternalUserSecretName(&psmdbv1.PerconaServerMongoDB{ObjectMeta: metav1.ObjectMeta{Name: statusTestName}})
+
+	tests := []struct {
+		name   string
+		secret string
+		want   []reconcile.Request
+	}{
+		{
+			name:   "the operator's copy",
+			secret: internal,
+			want: []reconcile.Request{{
+				NamespacedName: types.NamespacedName{Namespace: statusTestNamespace, Name: statusTestName},
+			}},
+		},
+		{name: "the users Secret", secret: credentialsSecret(statusTestName)},
+		{name: "another internal Secret", secret: "internal-" + statusTestName},
+		{name: "the connection details", secret: statusTestName + "-conn"},
+		{name: "a name without an Instance", secret: "internal--users"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: tt.secret, Namespace: statusTestNamespace}}
+			assert.Equal(t, tt.want, enqueueAppliedUsersSecretInstance()(context.Background(), secret))
 		})
 	}
 }
